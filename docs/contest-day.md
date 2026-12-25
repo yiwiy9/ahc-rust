@@ -1,6 +1,6 @@
-# 当日の手順
+# 当日の手順（通常版）
 
-**短い貪欲から始める場合**は問題公開後に `./scripts/new.sh ahcNNN --lite`。続きは [lite の手順](lite-rehearsal.md) を参照。通常版の手順を以下に示す。どちらも編集するのは `src/bin/a.rs` 一枚。
+**初見の問題を短い貪欲から始めるなら [lite の手順](lite-rehearsal.md) へ。** このページは `ConstructiveState` を使う通常版の手順。公式ツールを取得できないときの対処は両方に共通する。
 
 ## 開始
 
@@ -11,13 +11,26 @@
 cd contests/ahcNNN
 ```
 
-公式ツールを自動取得できなければ、問題ページから公式のツール一式の ZIP のURLをコピーする。フォルダが作られていれば、その中で次を実行する。
+## 公式ツールを取得できないとき
+
+問題公開後に、問題ページのローカル用ツール一式の ZIP の URL をコピーする。下の `コピーしたURL` をその URL に置き換える。**作業フォルダがあるかどうかで、次のどちらか一方を使う。**
+
+**`contests/ahcNNN` がある場合**は、そのフォルダの中で実行する。作成済みのコードはそのまま使える。
 
 ```sh
-./scripts/tools.sh --url <公式tools.zipのURL>
+./scripts/tools.sh --url 'コピーしたURL'
+./scripts/build.sh a
 ```
 
-フォルダが作られていなければ、問題公開後にリポジトリ直下で `./scripts/new.sh ahcNNN --tools-url 'コピーしたURL'` を実行する。lite の場合は末尾に `--lite` を付ける。
+**フォルダがない場合**は、`ahc-rust` 直下で ID と URL を置き換えて実行する。以下は lite 用。通常版なら `--lite` を外す。
+
+```sh
+./scripts/new.sh ahcNNN --lite --tools-url 'コピーしたURL'
+cd contests/ahcNNN
+./scripts/build.sh a
+```
+
+`tools/in/0000.txt` があれば入力生成まで完了。lite を使っている場合は [lite の手順](lite-rehearsal.md) の手順2へ戻る。
 
 ## 実装
 

@@ -8,9 +8,9 @@
 
 VS Codeでは **ahc-rustフォルダ単体** を開きます。コンテスト中に編集するのは `contests/<ID>/src/bin/a.rs`。入出力・State・探索関数を一枚にまとめています。探索部分も自由に変更できます。
 
-- [lite で予行演習する（解法の説明なし）](docs/lite-rehearsal.md) を開くと、貪欲の実装、採点、ビーム移行、提出用URLの確認まで順に試せます。本番は問題公開後に `./scripts/new.sh ahcNNN --lite` で始めます。
-- [当日の手順](docs/contest-day.md): コマンドと実装の順番
-- [初回ガイド](docs/first-contest-guide.md): 動く例から問題固有コードへの置き換え
+**[初見の問題を lite で解く手順](docs/lite-rehearsal.md)** を開いてください。本番も未挑戦の過去問も、作業フォルダの作成から最初の提出、貪欲の比較、ビームへの移行まで同じ流れです。
+
+- [通常版の手順](docs/contest-day.md) と [実装ガイド](docs/first-contest-guide.md) は `ConstructiveState` を使う場合に参照します。
 - [探索ガイド](docs/strategy-guide.md): ビーム・乱択・焼きなましの選び方
 - [環境と検証](docs/environment.md): エディタ・依存・開発用チェック
 
@@ -18,19 +18,19 @@ VS Codeでは **ahc-rustフォルダ単体** を開きます。コンテスト�
 
 日常操作は `./scripts/...` に統一します。`ahc` はスクリプトが呼ぶ内部CLIで、同じ操作を二通り覚える必要はありません。
 
-リポジトリ直下で:
+問題公開後、リポジトリ直下で `ahcNNN` を対象のコンテスト ID に置き換えます。
 
 ```sh
-./scripts/doctor.sh
-./scripts/new.sh ahcNNN
+./scripts/new.sh ahcNNN --lite
+cd contests/ahcNNN
+./scripts/build.sh a
 ```
 
-問題公開後に作成すると、公式toolsを取得し、可視化・入力生成に必要なものを準備します。生成する解法は **intro-heuristics Aで実際に動く貪欲の例** なので、新しい問題では `a.rs` の「変更1〜6」を置き換えます。新規問題の解法が自動で完成するわけではありません。
+初回ビルドで公式ツールと入力を準備します。`src/bin/a.rs` は intro-heuristics A の例です。今回の問題に合わせて「変更1〜4」を置き換えます。`--lite` を省くと通常版（変更1〜6）になります。
 
-コンテスト内で:
+実装後は同じフォルダで必要なコマンドを実行します。
 
 ```sh
-cd contests/ahcNNN
 ./scripts/run-one.sh a 0          # releaseで1ケース・採点・可視化
 ./scripts/debug.sh a 0            # 検算とバックトレース
 ./scripts/run-all.sh a 10         # seed 0〜9を逐次計測
@@ -66,38 +66,9 @@ Cargoが `src/bin/<名前>.rs` を自動認識します。登録コマンドは�
 
 `samples/` は自分の実装に貼る追加部分、`samples/complete/` はintroの入出力とStateも含む動く完成例です。貪欲の自作Stateを維持したいときは、追加部分だけを使います。焼きなましの近傍は問題ごとに書き換えます。
 
-## 過去問で貪欲からビームまで試す
+## サンプルを参照するとき
 
-同梱の公式ツールを新しいフォルダに用意します。過去の提出コードは変更しません。
-
-| 目的 | AHC071 | AHC073 |
-| --- | --- | --- |
-| [解答例なしで練習](docs/lite-rehearsal.md) | `./scripts/new.sh rehearsal071 --example=ahc071 --lite` | `./scripts/new.sh rehearsal073 --example=ahc073 --lite` |
-| サンプルを読む | [ahc071.rs](examples/lite/ahc071.rs) | [ahc073.rs](examples/lite/ahc073.rs) |
-| サンプルを動かす | `./scripts/new.sh practice071 --example=ahc071` | `./scripts/new.sh practice073 --example=ahc073` |
-
-たとえば AHC073 のサンプルを使う場合は、次のように比較します。
-
-```sh
-./scripts/new.sh practice073 --example=ahc073
-cd contests/practice073
-./scripts/save.sh a greedy 10
-./scripts/beam.sh a 100
-./scripts/save.sh beam beam100 10
-./scripts/compare.sh greedy beam100
-```
-
-両方の問題の[試した順番と実測値](docs/lite.md)もあります。
-
-従来の intro-heuristics の完成例も使えます。
-
-```sh
-./scripts/new.sh intro-practice --example
-cd contests/intro-practice
-./scripts/run-one.sh a 0
-```
-
-いずれの例も公式ツールは同梱のソースを使います。Cargo の依存がキャッシュ済みならオフラインで実行できます。
+[AHC071](examples/lite/ahc071.rs)・[AHC073](examples/lite/ahc073.rs) の [実行手順と実測値](docs/lite.md) と、[intro-heuristics A の動かし方](docs/first-contest-guide.md) を別にまとめています。いずれも問題ごとの実装を含みます。
 
 ## 過去コードと共通lib
 

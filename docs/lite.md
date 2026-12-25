@@ -1,12 +1,21 @@
-# 貪欲から始める短期AHC
+# lite の過去問サンプルと実験記録
 
-**自分で解いてから例を見たい場合は [予行演習の手順](lite-rehearsal.md) へ。** ここから先は [AHC071](../examples/lite/ahc071.rs) と [AHC073](../examples/lite/ahc073.rs) の解答例と採点結果を含む。
+**本番と未挑戦の過去問は [初見の問題を lite で解く手順](lite-rehearsal.md) へ。** ここから先は [AHC071](../examples/lite/ahc071.rs) と [AHC073](../examples/lite/ahc073.rs) の解答例と採点結果を含む。
 
-1手の単位が決まらなければ、まず普通の Rust で合法な出力を作る。1回のループで何が決まるかを説明できたら、候補を列挙する部分を `choices`、採用した1手で状態を進める部分を `apply` に切り出す。最初の提出までにビームを用意する必要はない。
+## 同梱の過去問を使う場合
+
+以下の `--example` は同梱の公式ツールを使うための指定。`ahc-rust` 直下で実行する。既存の解答や採点結果は変更しない。Cargo の依存がキャッシュ済みならオフラインで動かせる。
+
+| 目的 | AHC071 | AHC073 |
+| --- | --- | --- |
+| サンプルを動かす | `./scripts/new.sh practice071 --example=ahc071` | `./scripts/new.sh practice073 --example=ahc073` |
+| 同じ問題を自分で解き直す | `./scripts/new.sh rehearsal071 --example=ahc071 --lite` | `./scripts/new.sh rehearsal073 --example=ahc073 --lite` |
+
+解き直す場合は作成したフォルダに移動し、`./scripts/build.sh a` の後、[初見の手順](lite-rehearsal.md) の手順2へ進む。
 
 ## AHC073 で試す
 
-リポジトリ直下で次を実行する。過去問のツールと[練習用の貪欲](../examples/lite/ahc073.rs)を新しいフォルダにコピーする。過去の提出コードや計測結果は変更しない。
+リポジトリ直下で次を実行する。上の表で `practice073` を作成済みなら2行目から始める。
 
 ```sh
 ./scripts/new.sh practice073 --example=ahc073
@@ -35,28 +44,9 @@ cd contests/practice073
 
 AHC071 はリポジトリ直下で `./scripts/new.sh practice071 --example=ahc071`。支点の仮コストを変えて同様に試せる。どちらも初回のビルドには Cargo の依存が必要。
 
-## 新しい問題でまず1ケース
-
-```sh
-# リポジトリ直下で問題公開後に実行
-./scripts/new.sh ahcNNN --lite
-cd contests/ahcNNN
-./scripts/build.sh a
-```
-
-初回ビルドは依存ライブラリと公式ツールの準備に時間がかかる。問題を読む間に別ターミナルで始めておける。通常の new で作った新規コンテストでも `cp -n samples/lite.rs src/bin/g.rs` で別の bin から始められる。以降のコマンドの `a` を `g` に替える。
-
-`src/bin/a.rs` は intro-heuristics の実例。まず入出力を今回の形式に合わせる。途中で出力を直接書くなら、不要な例を削除してよい。元の例は `samples/lite.rs` に残る。問題に合った入力生成や合法性は公式ツールで確かめる。
-
-```sh
-./scripts/run-one.sh a 0
-./scripts/save.sh a first 10
-# 貪欲の候補や評価を一つ変える
-./scripts/save.sh a greedy 10
-./scripts/compare.sh 1 2
-```
-
 ## 貪欲で触るところ
+
+通常版で作成したコンテストでも `samples/lite.rs` があれば、`cp -n samples/lite.rs src/bin/g.rs` で別ファイルから始められる。以降のコマンドの `a` を `g` に替える。
 
 - `Input` に固定データ、`State` に次の判断に必要な情報、`Action` に今回の決定を入れる。配列やタプルでもよい。手順はループが記録する。
 - `choices(input, i, state)` は `Vec<(i64, Action)>`。大きい方を選び、同点は先頭優先。最初は必ず続行できる候補を1個入れる。空だと止まる。

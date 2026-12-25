@@ -1,5 +1,6 @@
 // AI-assisted template: https://github.com/yiwiy9/ahc-rust/tree/main/templates
 // AHC_LITE_V1  冒頭の2行は残す。例は intro-heuristics A。
+// 変更1〜4を今回の問題に合わせる。採点・保存・提出の手順はリポジトリ直下の docs/lite-rehearsal.md。
 use proconio::input;
 
 // 変更1  固定データ、次の判断に必要な状態、今回決める1手。手順は greedy が記録する。
@@ -7,7 +8,8 @@ type Input = (Vec<i64>, Vec<Vec<i64>>);
 type State = [usize; 26]; // 最終開催日
 type Action = (usize, usize); // 種類、更新前の開催日（undo 用）
 
-// 変更2  入出力。下の let 文の形を残し、固定データ、手数、初期状態を渡す。
+// 変更2  入出力。ビームに移すなら greedy を呼ぶ let 文の形を残す。
+// 引数は固定データ、手数、初期状態の順。answer には選んだ手が順に入る。
 fn main() {
     input! { days: usize, c: [i64; 26], s: [[i64; 26]; days] }
     let input = (c, s);
@@ -17,7 +19,8 @@ fn main() {
     }
 }
 
-// 変更3  (評価の増分, 手) を列挙。まず必ず進める1手から。最大値を選び、同点なら先頭。
+// 変更3  i は 0 始まり。まずは vec![(0, action)] で合法な手を1つ返す。
+// 候補を増やすときは (評価の増分, 手) を並べる。最大値を選び、同点なら先頭。
 fn choices(input: &Input, i: usize, state: &State) -> Vec<(i64, Action)> {
     let (c, s) = input;
     let mut moves = vec![];
