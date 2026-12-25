@@ -1,6 +1,8 @@
 # 探索の追加
 
-`--lite` と過去問の練習例では [短い貪欲の手順](../../../docs/lite-rehearsal.md) を使います。`lite_beam.rs` と `lite_edge.rs` は `./scripts/beam.sh` が追加する部分です。intro 用の初期コードは軽量版が `lite.rs`、通常版が `complete/greedy.rs` です。
+`--lite` では [初見の問題を解く手順](../../../docs/lite-rehearsal.md) を使います。`lite.rs` は最初の `solve` のループを `choices` と `apply` に分けた見本です。`lite_beam.rs` と `lite_edge.rs` は `./scripts/beam.sh` が使うので、手で貼る必要はありません。
+
+**ここから先の追加ファイルは通常版専用です。** `--lite` で作ると、このフォルダには上の3つの Rust ファイルとこの説明だけが入ります。
 
 ## 通常版の使い方
 

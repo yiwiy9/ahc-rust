@@ -799,37 +799,46 @@ fn create_contest_scaffold(
     }
     let template = root.join("templates/contest");
     // Render before creating anything. Broken template includes leave no partial workspace.
-    let full = render_template(&template.join("src/bin/a.rs"))?;
-    let small = render_template(&template.join("src/lite.rs"))?;
-    let mut sources = vec![
-        (
-            "src/bin/a.rs".to_string(),
-            if lite { small.clone() } else { full.clone() },
-        ),
-        ("samples/lite.rs".to_string(), small),
-        ("samples/complete/greedy.rs".to_string(), full),
-    ];
-    for name in ["lite_beam", "lite_edge", "edge_beam"] {
+    let mut sources = vec![(
+        "samples/lite.rs".to_string(),
+        render_template(&template.join("src/lite.rs"))?,
+    )];
+    // Freeze the two snippets used by beam.sh alongside the sample for this contest.
+    for name in ["lite_beam", "lite_edge"] {
         sources.push((
             format!("samples/{name}.rs"),
             render_template(&root.join(format!("templates/snippets/{name}.rs")))?,
         ));
     }
-    for solver in [
-        "beam",
-        "beam_fast",
-        "random_search",
-        "local_search_direct",
-        "local_search_rebuild",
-    ] {
+    if lite {
         sources.push((
-            format!("samples/{solver}.rs"),
-            render_template(&root.join(format!("templates/snippets/{solver}.rs")))?,
+            "src/bin/a.rs".to_string(),
+            render_template(&template.join("src/lite_start.rs"))?,
         ));
+    } else {
+        let full = render_template(&template.join("src/bin/a.rs"))?;
+        sources.push(("src/bin/a.rs".to_string(), full.clone()));
+        sources.push(("samples/complete/greedy.rs".to_string(), full));
         sources.push((
-            format!("samples/complete/{solver}.rs"),
-            render_template(&root.join(format!("templates/solvers/{solver}.rs")))?,
+            "samples/edge_beam.rs".to_string(),
+            render_template(&root.join("templates/snippets/edge_beam.rs"))?,
         ));
+        for solver in [
+            "beam",
+            "beam_fast",
+            "random_search",
+            "local_search_direct",
+            "local_search_rebuild",
+        ] {
+            sources.push((
+                format!("samples/{solver}.rs"),
+                render_template(&root.join(format!("templates/snippets/{solver}.rs")))?,
+            ));
+            sources.push((
+                format!("samples/complete/{solver}.rs"),
+                render_template(&root.join(format!("templates/solvers/{solver}.rs")))?,
+            ));
+        }
     }
     // Source fragments are for maintenance only; contestants edit the expanded a.rs.
     create_parent(destination)?;
@@ -842,6 +851,15 @@ fn create_contest_scaffold(
                 continue;
             }
             let target = destination.join(entry.file_name());
+            // Keep ./scripts/... and a relocatable checkout. Copy on other layouts
+            // and on filesystems without directory symlinks.
+            #[cfg(unix)]
+            if entry.file_name() == "scripts"
+                && destination.parent() == Some(root.join("contests").as_path())
+                && std::os::unix::fs::symlink("../../templates/contest/scripts", &target).is_ok()
+            {
+                continue;
+            }
             if entry.file_type()?.is_dir() {
                 copy_tree(&entry.path(), &target)?;
             } else if entry.file_type()?.is_file() {
@@ -878,7 +896,11 @@ fn copy_lite_beam(
     let src = fs::read_to_string(contest.join(format!("src/bin/{solver}.rs")))?;
     let call = Regex::new(r"(?m)^([ \t]*let[ \t]+(?:mut[ \t]+)?\w+\s*=\s*)greedy\s*\(")?;
     if !src.contains("// AHC_LITE_V1") || call.find_iter(&src).count() != 1 {
-        bail!("lite 専用です。samples/lite.rs の let answer = greedy(...); を1つ残してください。ConstructiveState なら samples/beam.rs または samples/edge_beam.rs を使えます");
+        bail!(
+            "lite 専用です。冒頭の // AHC_LITE_V1 と let answer = greedy(...); が1つ必要です。\n\
+             自作のループは docs/lite-rehearsal.md の手順5に沿って choices と apply に分けてください。例は samples/lite.rs です。\n\
+             通常版の ConstructiveState なら samples/beam.rs または samples/edge_beam.rs を使えます"
+        );
     }
     if edge && !Regex::new(r"(?m)^[ \t]*fn undo\s*\(")?.is_match(&src) {
         bail!("差分版には apply を戻す fn undo が必要です。samples/lite.rs を参照してください");
@@ -982,7 +1004,7 @@ fn new_example(root: &Path, contest_id: &str, problem: &str, lite: bool) -> Resu
     println!("Created {problem} example: {}", destination.display());
     if lite && problem != "intro-heuristics" {
         println!("Next: cd contests/{contest_id} && ./scripts/build.sh a");
-        println!("解答例なし。採点前に src/bin/a.rs の変更1〜4を {problem} に合わせてください。");
+        println!("解答例なし。src/bin/a.rs の入出力と solve を {problem} に合わせてください。");
     } else {
         println!("Next: cd contests/{contest_id} && ./scripts/run-one.sh a 0");
     }
@@ -1212,6 +1234,10 @@ fn add_solver(_root: &Path, contest: &Path, template: SolverTemplate) -> Result<
         println!("Copy src/bin/a.rs to src/bin/{name}.rs, paste samples/{name}.rs at the end, and update main as shown in the sample.");
         println!("Run: ./scripts/run-one.sh {name} 0");
         println!("No files were changed. See samples/README.md for working complete examples.");
+        return Ok(());
+    }
+    if contest.join("samples/lite.rs").is_file() {
+        println!("lite では docs/lite-rehearsal.md の手順5に沿って ./scripts/beam.sh a 30 を使えます。通常版のサンプルは含まれません。");
         return Ok(());
     }
     if !contest.join("src/framework/constructive.rs").is_file() {
@@ -2550,6 +2576,13 @@ mod tests {
         fs::write(tools.join("Cargo.toml"), "[workspace]\n").unwrap();
         new_example(&directory, "practice", "intro-heuristics", false).unwrap();
         assert!(directory.join("contests/practice/src/bin/a.rs").is_file());
+        let scripts = directory.join("contests/practice/scripts");
+        assert!(scripts.join("build.sh").is_file());
+        #[cfg(unix)]
+        assert_eq!(
+            fs::read_link(scripts).unwrap(),
+            Path::new("../../templates/contest/scripts")
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -2607,11 +2640,19 @@ mod tests {
         create_contest_scaffold(root, "intro-test", &dir, true).unwrap();
         let bin = dir.join("src/bin");
         let src = bin.join("a.rs");
-        let original = fs::read_to_string(&src).unwrap();
-        assert_eq!(
-            original,
-            fs::read_to_string(dir.join("samples/lite.rs")).unwrap()
-        );
+        let starter = fs::read_to_string(&src).unwrap();
+        let original = fs::read_to_string(dir.join("samples/lite.rs")).unwrap();
+        assert!(!dir.join("samples/complete").exists());
+        assert!(!dir.join("samples/beam.rs").exists());
+        assert!(dir.join("scripts/beam.sh").is_file());
+        assert!(starter.contains("fn solve(input: &Input) -> Output"));
+        assert!(!starter.contains("type State") && !starter.contains("type Action"));
+        assert!(!starter.contains("include!("));
+        assert!(original.contains("fn solve(input: &Input) -> Output"));
+        let error = copy_lite_beam(&dir, "a", 13, false, None).unwrap_err();
+        assert!(error.to_string().contains("手順5"));
+        assert!(!bin.join("beam.rs").exists());
+        assert_eq!(fs::read_to_string(&src).unwrap(), starter);
         assert!(!original.contains("ConstructiveState"));
         let edited = original.replace("let answer = greedy(", "let mut route =\n        greedy(");
         fs::write(&src, &edited).unwrap();

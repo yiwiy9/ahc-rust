@@ -1,4 +1,4 @@
-// main の greedy(...) を search_beam(...) に変更。actions は手順だけを返す。
+// greedy(...) を search_beam(...) に変更。actions は手順だけを返す。
 fn search_beam(input: &Input, turns: usize, state: State) -> Vec<Action> {
     const WIDTH: usize = 100;
     let initial = PathState {

@@ -26,7 +26,7 @@ cd contests/ahcNNN
 ./scripts/build.sh a
 ```
 
-初回ビルドで公式ツールと入力を準備します。`src/bin/a.rs` は intro-heuristics A の例です。今回の問題に合わせて「変更1〜4」を置き換えます。`--lite` を省くと通常版（変更1〜6）になります。
+初回ビルドで公式ツールと入力を準備します。`src/bin/a.rs` は intro-heuristics A の例です。まず `Input`・`Output` と `main` の読み書きを問題に合わせて、`solve` に貪欲を書きます。`--lite` を省くと通常版（変更1〜6）になります。
 
 実装後は同じフォルダで必要なコマンドを実行します。
 
@@ -44,7 +44,9 @@ cd contests/ahcNNN
 
 ## --lite で始めた場合
 
-固定手数の貪欲用。まず `choices` で候補と評価の増分を作り、`apply` で1手を反映します。入出力・手順の表現は自由です。元の貪欲を残して、比較用の bin を作れます。
+`solve` の中で「候補を評価する」「1つ選ぶ」「選んだ分だけ更新する」を分けておくと、評価の変更や比較をすぐに試せます。`Action` と `State` は後から決められます。
+
+固定手数の貪欲をビームでも試すときは、[手順5](docs/lite-rehearsal.md#5-ビームを試すときだけループを整理する) に沿って `choices` と `apply` を切り出し、`solve` から `greedy` を呼びます。見本は `samples/lite.rs` です。ここまで済むと次のコマンドで貪欲を残してビーム版を作れます。
 
 ```sh
 ./scripts/beam.sh a 100          # src/bin/beam.rs
@@ -64,7 +66,7 @@ cp -n src/bin/a.rs src/bin/beam.rs
 
 Cargoが `src/bin/<名前>.rs` を自動認識します。登録コマンドは不要です。生成後のソースはビルド・実行時に再生成しません。
 
-`samples/` は自分の実装に貼る追加部分、`samples/complete/` はintroの入出力とStateも含む動く完成例です。貪欲の自作Stateを維持したいときは、追加部分だけを使います。焼きなましの近傍は問題ごとに書き換えます。
+通常版の `samples/` は自分の実装に貼る追加部分、`samples/complete/` はintroの入出力とStateも含む動く完成例です。貪欲の自作Stateを維持したいときは、追加部分だけを使います。焼きなましの近傍は問題ごとに書き換えます。
 
 ## サンプルを参照するとき
 

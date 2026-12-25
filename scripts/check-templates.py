@@ -33,7 +33,9 @@ def check_practice(problem, width, cases=2):
                    cwd=contest.parents[1], env=environment, check=True)
     rehearsal = contest.parent / 'rehearsal'
     starter = (rehearsal / 'src/bin/a.rs').read_bytes()
-    assert starter == (contest / 'samples/lite.rs').read_bytes() != original
+    assert starter != original and b'fn solve(input: &Input) -> Output' in starter
+    assert b'type State' not in starter and b'type Action' not in starter
+    assert b'let answer = greedy(' in (rehearsal / 'samples/lite.rs').read_bytes()
     assert (rehearsal / 'tools/src/lib.rs').read_bytes() == (contest / 'tools/src/lib.rs').read_bytes()
     assert f'/contests/{problem}/tasks/{problem}_a' in (rehearsal / 'ahc.toml').read_text()
     for size, extra in [(1, ['--out', 'width1']), (width, []), (width, ['--edge'])]:
@@ -105,7 +107,19 @@ def main():
         assert 'include!(' not in pasted
         (destination / f'src/bin/pasted_{name}.rs').write_text(pasted)
 
-    # Start from a plain greedy loop. Both engines must preserve the original bin.
+    # The first loop and its split version must make the same decisions.
+    subprocess.run(['./scripts/new.sh', 'starter', '--example', '--lite'],
+                   cwd=destination.parents[1], env=environment, check=True)
+    starter = destination.parent / 'starter'
+    assert not (starter / 'samples/complete').exists()
+    assert (starter / 'samples/lite.rs').read_bytes() == (destination / 'samples/lite.rs').read_bytes()
+    shutil.copyfile(starter / 'src/bin/a.rs', destination / 'src/bin/lite_start.rs')
+    # A script called from the workspace root must still target the specified contest.
+    shutil.copyfile(starter / 'samples/lite.rs', starter / 'src/bin/split.rs')
+    subprocess.run(['./contests/starter/scripts/beam.sh', 'split', '1'],
+                   cwd=destination.parents[1], env=environment, check=True)
+    assert (starter / 'src/bin/beam.rs').is_file()
+    # Both engines must preserve the split greedy solver.
     lite = destination / 'src/bin/lite.rs'
     shutil.copyfile(destination / 'samples/lite.rs', lite)
     original_lite = lite.read_bytes()
@@ -136,7 +150,7 @@ def main():
     target = build_and_generate(destination, environment)
     environment['AHC_ITERATIONS'] = '20'
     names = ['a', 'manual_copy', 'fallback_copy', *solvers, *(f'pasted_{name}' for name in solvers)]
-    names += ['lite', 'lite_normal_1', 'lite_normal_100', 'lite_edge_1', 'lite_edge_100']
+    names += ['lite_start', 'lite', 'lite_normal_1', 'lite_normal_100', 'lite_edge_1', 'lite_edge_100']
     results = {}
     for name in names:
         scores = []
@@ -162,7 +176,7 @@ def main():
     assert results['a'] == results['manual_copy']
     assert results['a'] == results['fallback_copy']
     for seed in range(2):
-        for group in [('a', 'lite', 'lite_normal_1', 'lite_edge_1'),
+        for group in [('a', 'lite_start', 'lite', 'lite_normal_1', 'lite_edge_1'),
                       ('beam', 'lite_normal_100', 'lite_edge_100')]:
             outputs = [(destination / f'{name}-{seed}.txt').read_bytes() for name in group]
             assert all(output == outputs[0] for output in outputs), (seed, group)

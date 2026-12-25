@@ -1,4 +1,4 @@
-// main の greedy(...) を search_edge(...) に変更。undo は apply の逆操作。
+// greedy(...) を search_edge(...) に変更。undo は apply の逆操作。
 fn search_edge(input: &Input, turns: usize, state: State) -> Vec<Action> {
     const WIDTH: usize = 100;
     let initial = PathState {
