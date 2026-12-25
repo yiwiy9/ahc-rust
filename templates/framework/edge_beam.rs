@@ -1,7 +1,7 @@
 // Euler tour の着想: thun-c/ahc_book_samples (Eita Aoki), eijirou
 // https://github.com/thun-c/ahc_book_samples/blob/main/03_koutiku/src/lib/edge_beam.hpp
-// 固定深さ、同一状態の除去なし。通常ビームと同じ「親の順位 → 手の列挙順」で同点を解く。
-use crate::framework::constructive::{keep_best_actions, ConstructiveState, ScoredAction};
+// 固定深さ。通常ビームと同じ「親の順位 → 手の列挙順」で同点を解く。
+use crate::framework::constructive::{select_beam, ConstructiveState, ScoredAction};
 
 pub trait Reversible: ConstructiveState + PartialEq {
     /// advance 直前の状態へ戻す。元の値が必要なら Action に含めておく。
@@ -15,11 +15,12 @@ enum Edge<A> {
 }
 
 // 1つの親から出る候補を全て試す。release では State をコピーしない。
-fn expand<S: Reversible>(
+fn expand<S: Reversible, K>(
     state: &mut S,
     input: &S::Input,
-    moves: &mut Vec<(i64, S::Action)>,
+    moves: &mut Vec<(i64, S::Action, K)>,
     done: &mut Option<bool>,
+    key: &impl Fn(&S) -> K,
 ) {
     #[cfg(debug_assertions)]
     let before = state.clone();
@@ -34,10 +35,12 @@ fn expand<S: Reversible>(
             "edge_beam requires a common terminal depth"
         );
         let value = state.evaluated_value(input);
+        // undo すると親に戻るので、子のキーをここで確定する。
+        let hash = key(state);
         state.undo(input, &action);
         #[cfg(debug_assertions)]
         assert!(*state == before, "undo must restore the entire state");
-        moves.push((value, action));
+        moves.push((value, action, hash));
     }
 }
 
@@ -79,7 +82,17 @@ fn rebuild<A>(
     std::mem::swap(tour, next);
 }
 
-pub fn solve_edge_beam<S: Reversible>(input: &S::Input, mut state: S, width: usize) -> S {
+pub fn solve_edge_beam<S: Reversible>(input: &S::Input, state: S, width: usize) -> S {
+    solve_edge_beam_by_key(input, state, width, width, |_| ())
+}
+
+pub fn solve_edge_beam_by_key<S: Reversible, K: Eq + std::hash::Hash>(
+    input: &S::Input,
+    mut state: S,
+    width: usize,
+    max_per_key: usize,
+    key: impl Fn(&S) -> K,
+) -> S {
     use Edge::*;
     assert!(width > 0);
     if state.is_complete(input) {
@@ -88,14 +101,14 @@ pub fn solve_edge_beam<S: Reversible>(input: &S::Input, mut state: S, width: usi
     let mut tour = Vec::new();
     let mut next = Vec::new();
     let mut stack = Vec::new();
-    let mut moves: Vec<Vec<(i64, S::Action)>> = (0..width).map(|_| Vec::new()).collect();
+    let mut moves: Vec<Vec<_>> = (0..width).map(|_| Vec::new()).collect();
     let mut children: Vec<Vec<Edge<S::Action>>> = (0..width).map(|_| Vec::new()).collect();
     let mut candidates = Vec::new();
     let mut finished = false;
     loop {
         let mut done = None;
         if tour.is_empty() {
-            expand(&mut state, input, &mut moves[0], &mut done);
+            expand(&mut state, input, &mut moves[0], &mut done, &key);
         }
         // どの葉にも共通な先頭の一本道は、以降の往復から外す。
         let mut prefix = 0;
@@ -121,17 +134,17 @@ pub fn solve_edge_beam<S: Reversible>(input: &S::Input, mut state: S, width: usi
                         return state;
                     }
                     if !finished {
-                        expand(&mut state, input, &mut moves[*rank], &mut done);
+                        expand(&mut state, input, &mut moves[*rank], &mut done, &key);
                     }
                     state.undo(input, a);
                 }
             }
         }
         for (parent, bucket) in moves.iter_mut().enumerate() {
-            for (value, action) in bucket.drain(..) {
+            for (value, action, hash) in bucket.drain(..) {
                 candidates.push(ScoredAction {
                     parent,
-                    action,
+                    action: (action, hash),
                     value,
                     order: candidates.len(),
                 });
@@ -139,9 +152,14 @@ pub fn solve_edge_beam<S: Reversible>(input: &S::Input, mut state: S, width: usi
         }
         assert!(!candidates.is_empty(), "edge beam has no candidate");
         finished = done.unwrap();
-        keep_best_actions(&mut candidates, if finished { 1 } else { width });
-        for (rank, candidate) in candidates.drain(..).enumerate() {
-            children[candidate.parent].push(Leaf(rank, candidate.action));
+        let selected = select_beam(
+            &mut candidates,
+            if finished { 1 } else { width },
+            max_per_key,
+            |c| ((c.parent, c.action.0), c.action.1),
+        );
+        for (rank, (parent, action)) in selected.enumerate() {
+            children[parent].push(Leaf(rank, action));
         }
         tour.truncate(tour.len() - prefix);
         tour.drain(..prefix);

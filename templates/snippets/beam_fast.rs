@@ -3,5 +3,9 @@
 // 採用した手を履歴で持ち、最後に初期状態から再生する例。
 // State自体に長い履歴があれば、採用状態のcloneは残る。
 mod beam_fast {
+    #[allow(dead_code)]
+    pub mod zobrist {
+        include!("../framework/zobrist.rs");
+    }
     include!("../framework/beam_fast.rs");
 }

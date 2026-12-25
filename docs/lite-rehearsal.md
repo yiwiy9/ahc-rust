@@ -126,6 +126,47 @@ cd contests/ahcNNN
 
 移行が不安なら幅を一時的に 1 にして、同じ seed で `a` と `beam` を実行する。標準の貪欲ループで候補と順序が毎回同じなら出力は一致する。確認後は幅を戻して再計測する。
 
+### 任意で重複を減らす
+
+同じような状態でビームの枠が埋まるときに試す。初期設定はオフ。**生成した `src/bin/beam.rs` で `mod beam_config` を検索**し、`STATE_HASH` を決めて `DEDUP` を `true` にする。差分版の `src/bin/edge.rs` でも設定は同じ。貪欲や生成コマンドはそのままでよい。
+
+例えば `samples/lite.rs` の `State` は `[usize; 26]`。最初の3要素だけを Zobrist ハッシュに使い、同じキーを1件まで残すなら、次の3行に書き換える。
+
+```rust
+pub const DEDUP: bool = true;
+pub const MAX_PER_HASH: usize = 1;
+pub const STATE_HASH: Option<fn(&State) -> u64> = Some(|s| zobrist::hash(&s[..3]));
+```
+
+`s` は **1手進めた後** の `State`。配列全体なら `Some(|s| zobrist::hash(s))`、構造体の `Vec<usize>` のフィールドなら `Some(|s| zobrist::hash(&s.values))` のように自分の型に合わせる。連続しない項目は `zobrist::key(項目番号, 値)` を項目ごとに作り、`^` でつなげる。項目番号は重複させない。
+
+同じ深さの全候補を評価順に見て、同じキーは `MAX_PER_HASH` 件まで残す。同点は生成順。幅が埋まるか候補が尽きるまで次の候補を調べ、次の深さでは件数をリセットする。**一部だけを使うと、その部分が一致する別の状態もまとめる。** 64ビットのハッシュが偶然一致した場合も区別しない。
+
+手順5で保存した `beam30` と同じ幅・同じ入力で、得点と時間の両方を比べる。
+
+```sh
+./scripts/save.sh beam dedup1 10
+./scripts/compare.sh beam30 dedup1
+```
+
+次は `MAX_PER_HASH` を 2 に変えて `dedup2` として試せる。`DEDUP` を `false` に戻せば、キーの定義を残したままオフにできる。
+
+<details>
+<summary>ハッシュの計算が重いときだけ差分更新する</summary>
+
+`State` に `hash: u64` を持たせ、初期値を `zobrist::hash(&values)` で計算する。`STATE_HASH` は `Some(|s| s.hash)` にする。`apply` で配列の1要素を変えるたびに、変更前の値を使って次のように更新する。
+
+```rust
+let old = state.values[i];
+state.hash = zobrist::replace(state.hash, i, old, new);
+state.values[i] = new;
+debug_assert_eq!(state.hash, zobrist::hash(&state.values));
+```
+
+対象が一部なら、その項目だけを初期化・更新・検算に含め、同じ項目番号を使う。差分ビームでは `undo` でも `new` と `old` を逆にして戻す。`./scripts/debug.sh edge 0` で復元を確認する。
+
+</details>
+
 ## 6. 提出する
 
 `export` が書き出すのは **現在のファイル**。最高点の版を自動で選ぶ機能はない。

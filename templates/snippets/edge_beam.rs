@@ -3,5 +3,9 @@
 // fn undo(&mut self, input: &Input, action: &Action) を実装する。
 // main: let state = edge_beam::solve_edge_beam(&input, State::new(&input), 100);
 mod edge_beam {
+    #[allow(dead_code)]
+    pub mod zobrist {
+        include!("../framework/zobrist.rs");
+    }
     include!("../framework/edge_beam.rs");
 }

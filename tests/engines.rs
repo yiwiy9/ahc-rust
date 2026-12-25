@@ -15,6 +15,9 @@ mod framework {
     pub mod beam_fast {
         include!("framework/beam_fast.rs");
     }
+    pub mod zobrist {
+        include!("framework/zobrist.rs");
+    }
     pub mod random_search {
         include!("framework/random_search.rs");
     }
@@ -431,4 +434,123 @@ fn edge_debug_detects_stale_history_even_when_score_matches() {
         },
         1,
     );
+}
+
+#[test]
+fn zobrist_supports_partial_keys_and_reversible_updates() {
+    use framework::zobrist::{hash, key, replace};
+    let mut values = [3, 3, 5, 7];
+    assert_eq!(hash(&[]), 0);
+    assert_eq!(hash(&values[..2]), key(0, 3) ^ key(1, 3));
+    assert_ne!(key(0, 3), key(1, 3));
+    let partial = hash(&values[..2]);
+    let mut h = hash(&values);
+    for (i, v) in [(3, 0), (2, 5), (3, 7), (2, usize::MAX)] {
+        let old = values[i];
+        let before = h;
+        h = replace(h, i, old, v);
+        values[i] = v;
+        assert_eq!(h, hash(&values));
+        assert_eq!(partial, hash(&values[..2]));
+        assert_eq!(replace(h, i, v, old), before);
+    }
+}
+
+#[test]
+fn keys_limit_all_parents_together_before_cutting_to_width() {
+    use framework::constructive::{select_beam, ScoredAction};
+    // Later candidates may beat earlier ones with the same key. Keep generation order on ties.
+    let select = |limit| {
+        let mut candidates = [(0, 9), (0, 10), (0, 10), (1, 8), (2, 7), (3, 6)]
+            .into_iter()
+            .enumerate()
+            .map(|(order, (action, value))| ScoredAction {
+                parent: order / 2,
+                action,
+                value,
+                order,
+            })
+            .collect();
+        let result = select_beam(&mut candidates, 3, limit, |c| {
+            assert!(c.order < 5, "stop once the beam is full");
+            (c.order, c.action)
+        })
+        .collect::<Vec<_>>();
+        assert!(candidates.is_empty());
+        result
+    };
+    assert_eq!(select(1), [1, 3, 4]);
+    assert_eq!(select(2), [1, 2, 3]);
+    assert_eq!(select(3), [1, 2, 0]);
+}
+
+#[test]
+#[should_panic(expected = "MAX_PER_HASH")]
+fn zero_per_key_is_invalid() {
+    let mut candidates = Vec::<framework::constructive::ScoredAction<()>>::new();
+    let _ = framework::constructive::select_beam(&mut candidates, 3, 0, |_| ((), ())).count();
+}
+
+// A small independent reference advances every child, then stably ranks and filters each layer.
+fn reference_by_key(n: usize, initial: Walk, width: usize, limit: usize) -> Walk {
+    use framework::constructive::ConstructiveState;
+    let mut layer = vec![initial];
+    for _ in 0..n {
+        let mut next = Vec::new();
+        for state in layer {
+            for action in state.legal_actions(&n) {
+                let mut child = state.clone();
+                child.advance(&n, &action);
+                next.push(child);
+            }
+        }
+        next.sort_by_key(|s| std::cmp::Reverse(s.score));
+        let mut counts = [0; 3];
+        next.retain(|s| {
+            let count = &mut counts[s.path.last().unwrap() % 3];
+            *count += 1;
+            *count <= limit
+        });
+        next.truncate(width);
+        layer = next;
+    }
+    layer.remove(0)
+}
+
+#[test]
+fn keyed_engines_match_reference_with_ties_repeated_keys_and_pruning() {
+    let initial = Walk {
+        path: vec![],
+        score: 0,
+        bad_undo: false,
+    };
+    let key = |s: &Walk| framework::zobrist::key(0, s.path.last().unwrap() % 3);
+    let mut changed = false;
+    for n in [0, 1, 2, 4, 13, 64] {
+        for width in [1, 2, 3, 5, 17] {
+            for cap in [1, 2, 3] {
+                let expected = reference_by_key(n, initial.clone(), width, cap);
+                let beam = framework::beam::solve_beam_by_key(&n, initial.clone(), width, cap, key);
+                let edge = framework::edge_beam::solve_edge_beam_by_key(
+                    &n,
+                    initial.clone(),
+                    width,
+                    cap,
+                    key,
+                );
+                let fast = framework::beam_fast::solve_beam_fast_by_key(
+                    &n,
+                    initial.clone(),
+                    width,
+                    cap,
+                    key,
+                );
+                assert_eq!(beam, expected, "depth={n} width={width} cap={cap}");
+                assert_eq!(edge, expected, "depth={n} width={width} cap={cap}");
+                assert_eq!(fast, expected, "depth={n} width={width} cap={cap}");
+                changed |= expected != framework::beam::solve_beam(&n, initial.clone(), width);
+            }
+        }
+    }
+    assert!(changed, "the fixture must actually exercise pruning");
 }

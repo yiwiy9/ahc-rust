@@ -53,6 +53,8 @@ cd contests/ahcNNN
 ./scripts/beam.sh a 100 --edge   # src/bin/edge.rs、要 undo
 ```
 
+同じ状態がビームの枠を占めるときは、生成先の `beam_config` で [Zobrist ハッシュによる重複排除](docs/lite-rehearsal.md#任意で重複を減らす) を試せます。初期設定はオフです。
+
 `./scripts/export.sh beam` で提出コードに含まれる[テンプレートのURL](https://github.com/yiwiy9/ahc-rust/tree/main/templates)を確認できます。自動でGitHubへの公開やAtCoderへの提出は行いません。
 
 ## ConstructiveState の貪欲から別の探索へ

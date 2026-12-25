@@ -3,5 +3,9 @@
 // let state = beam::solve_beam(&input, State::new(&input), 100);
 // 同じConstructiveStateを使うので、入出力やStateをコピーし直す必要はない。
 mod beam {
+    #[allow(dead_code)]
+    pub mod zobrist {
+        include!("../framework/zobrist.rs");
+    }
     include!("../framework/beam.rs");
 }

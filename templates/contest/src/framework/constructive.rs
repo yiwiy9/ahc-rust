@@ -50,19 +50,55 @@ pub(crate) struct ScoredAction<A> {
     pub order: usize,
 }
 
+fn compare_actions<A>(left: &ScoredAction<A>, right: &ScoredAction<A>) -> std::cmp::Ordering {
+    right
+        .value
+        .cmp(&left.value)
+        .then(left.order.cmp(&right.order))
+}
+
 pub(crate) fn keep_best_actions<A>(candidates: &mut Vec<ScoredAction<A>>, width: usize) {
-    let compare = |left: &ScoredAction<A>, right: &ScoredAction<A>| {
-        right
-            .value
-            .cmp(&left.value)
-            .then(left.order.cmp(&right.order))
-    };
     if candidates.len() > width {
-        candidates.select_nth_unstable_by(width, compare);
+        candidates.select_nth_unstable_by(width, compare_actions);
         candidates.truncate(width);
     }
     // 同点では生成順を使い、候補の構造体サイズに依存する並びの変化を避ける。
-    candidates.sort_unstable_by(compare);
+    candidates.sort_unstable_by(compare_actions);
+}
+
+/// 同じ深さの全親をまとめ、評価順にキーごとの上限まで残す。
+/// 幅を満たしたら後続の候補を実体化しない。上限が幅以上なら従来の部分選択を使う。
+pub(crate) fn select_beam<'a, A, T, K: Eq + std::hash::Hash + 'a>(
+    candidates: &'a mut Vec<ScoredAction<A>>,
+    width: usize,
+    max_per_key: usize,
+    mut materialize: impl FnMut(ScoredAction<A>) -> (T, K) + 'a,
+) -> impl Iterator<Item = T> + 'a {
+    assert!(max_per_key > 0, "MAX_PER_HASH は1以上を指定してください");
+    let mut counts = if max_per_key < width {
+        // 上位 width 件を先に切り取ると、重複の分だけ枠が空く。
+        candidates.sort_unstable_by(compare_actions);
+        Some(std::collections::HashMap::with_capacity(
+            width.min(candidates.len()),
+        ))
+    } else {
+        keep_best_actions(candidates, width);
+        None
+    };
+    candidates
+        .drain(..)
+        .filter_map(move |candidate| {
+            let (item, key) = materialize(candidate);
+            if let Some(counts) = &mut counts {
+                let used = counts.entry(key).or_insert(0usize);
+                if *used >= max_per_key {
+                    return None;
+                }
+                *used += 1;
+            }
+            Some(item)
+        })
+        .take(width)
 }
 
 /// 各手で、進めた後の評価値が最大になる合法手を選ぶ。

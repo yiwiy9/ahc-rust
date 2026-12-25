@@ -90,7 +90,7 @@ cmp out/a/release/0000.txt out/width1/release/0000.txt
 ```
 
 - `State` と `Action` にはさらに `PartialEq` が必要。変更前の値を手に含め、`undo` で `apply` の直前に戻す。デバッグ時は棄却した手も含めて状態全体が戻るか検査する。計時は release で行う。
-- [edge_beam.hpp](https://github.com/thun-c/ahc_book_samples/blob/main/03_koutiku/src/lib/edge_beam.hpp) のオイラーツアーを参考に、Rust の既存の候補選抜を使用。単一の状態で探索木を往復し、不要な枝と共通の一本道を除く。固定手数専用でハッシュによる重複除去は行わない。従来の `beam_fast` は履歴を再生する方式で、採用した状態のコピーは残る。
+- [edge_beam.hpp](https://github.com/thun-c/ahc_book_samples/blob/main/03_koutiku/src/lib/edge_beam.hpp) のオイラーツアーを参考に、Rust の既存の候補選抜を使用。単一の状態で探索木を往復し、不要な枝と共通の一本道を除く。固定手数専用で、通常ビームと同じ [重複排除の設定](lite-rehearsal.md#任意で重複を減らす) を使える。従来の `beam_fast` は履歴を再生する方式で、採用した状態のコピーは残る。
 - 既存の `ConstructiveState` を使う場合も `samples/edge_beam.rs` を使える。複製先に追加し、`edge_beam::Reversible` の `undo` を自分の状態に実装する。
 
 ## 過去問での実測

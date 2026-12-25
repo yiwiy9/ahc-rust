@@ -128,7 +128,19 @@ def main():
             name = f'lite_{mode}_{width}'
             run('./scripts/beam.sh', 'lite', str(width), '--out', name,
                 *(['--edge'] if mode == 'edge' else []))
-            assert 'include!(' not in (destination / f'src/bin/{name}.rs').read_text()
+            source_text = (destination / f'src/bin/{name}.rs').read_text()
+            assert 'include!(' not in source_text
+            # Activate a partial Zobrist key in a generated solver, without editing the greedy.
+            if width == 100:
+                for old, new in [
+                    ('const DEDUP: bool = false;', 'const DEDUP: bool = true;'),
+                    ('const MAX_PER_HASH: usize = 1;', 'const MAX_PER_HASH: usize = 2;'),
+                    ('const STATE_HASH: Option<fn(&State) -> u64> = None;',
+                     'const STATE_HASH: Option<fn(&State) -> u64> = Some(|s| zobrist::hash(&s[..3]));'),
+                ]:
+                    assert source_text.count(old) == 1
+                    source_text = source_text.replace(old, new)
+                (destination / f'src/bin/lite_{mode}_dedup.rs').write_text(source_text)
     assert lite.read_bytes() == original_lite
 
     tests = destination / 'tests'
@@ -151,6 +163,7 @@ def main():
     environment['AHC_ITERATIONS'] = '20'
     names = ['a', 'manual_copy', 'fallback_copy', *solvers, *(f'pasted_{name}' for name in solvers)]
     names += ['lite_start', 'lite', 'lite_normal_1', 'lite_normal_100', 'lite_edge_1', 'lite_edge_100']
+    names += ['lite_normal_dedup', 'lite_edge_dedup']
     results = {}
     for name in names:
         scores = []
@@ -175,9 +188,14 @@ def main():
         assert results[name] == results[f'pasted_{name}'], name
     assert results['a'] == results['manual_copy']
     assert results['a'] == results['fallback_copy']
+    # This specific partial key merges branches on the bundled inputs. Check the switch
+    # is wired through, even if both beam engines would otherwise ignore it identically.
+    assert any((destination / f'lite_normal_dedup-{seed}.txt').read_bytes() !=
+               (destination / f'lite_normal_100-{seed}.txt').read_bytes() for seed in range(2))
     for seed in range(2):
         for group in [('a', 'lite_start', 'lite', 'lite_normal_1', 'lite_edge_1'),
-                      ('beam', 'lite_normal_100', 'lite_edge_100')]:
+                      ('beam', 'lite_normal_100', 'lite_edge_100'),
+                      ('lite_normal_dedup', 'lite_edge_dedup')]:
             outputs = [(destination / f'{name}-{seed}.txt').read_bytes() for name in group]
             assert all(output == outputs[0] for output in outputs), (seed, group)
     assert source.read_text() == initial, 'build/run/export must not regenerate edited sources'
