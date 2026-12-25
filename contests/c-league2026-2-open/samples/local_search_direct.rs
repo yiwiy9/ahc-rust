@@ -1,0 +1,277 @@
+// このファイル全体を複製先の末尾へ貼る。state内のMoveが問題固有の変更箇所。
+// mainの冒頭に let started_at = std::time::Instant::now(); を追加。
+// 貪欲で作ったoutputの後、print_answerの前に次を追加:
+// let output = local_search_direct::improve(&input, output, started_at);
+// この例はintro用の近傍。別の問題ではstateの表現・近傍・評価を変更する。
+#[allow(dead_code)]
+mod local_search_direct {
+    pub mod engine {
+        use std::time::{Duration, Instant};
+
+        use rand::Rng;
+
+        /// 問題固有の解・スコア・近傍操作を、探索ループから分離する。
+        pub trait LocalSearchState: Clone + std::fmt::Debug + PartialEq {
+            type Input;
+            type Move: Clone;
+
+            /// 探索内部の値。貪欲やビームと同様に「大きいほどよい」にそろえる。
+            fn evaluated_value(&self, input: &Self::Input) -> i64;
+            fn propose_move<R: Rng + ?Sized>(
+                &self,
+                input: &Self::Input,
+                rng: &mut R,
+            ) -> Option<Self::Move>;
+            fn apply_move(&mut self, input: &Self::Input, movement: &Self::Move);
+            fn undo_move(&mut self, input: &Self::Input, movement: &Self::Move);
+            fn debug_validate(&self, _input: &Self::Input) {}
+        }
+
+        #[derive(Debug, Clone, Copy)]
+        pub enum Acceptance {
+            HillClimbing,
+            SimulatedAnnealing {
+                start_temperature: f64,
+                end_temperature: f64,
+            },
+        }
+
+        /// 本番は時間、再現テストはAHC_ITERATIONS環境変数による固定反復を使える。
+        #[derive(Debug, Clone)]
+        pub struct SearchBudget {
+            started_at: Instant,
+            time_limit: Duration,
+            iteration_limit: Option<u64>,
+        }
+
+        impl SearchBudget {
+            /// main冒頭で作ると、入力・初期解生成を含む全体時間から探索残量を判断できる。
+            pub fn from_env(started_at: Instant, time_limit: Duration) -> Self {
+                let iteration_limit = std::env::var("AHC_ITERATIONS")
+                    .ok()
+                    .and_then(|value| value.parse().ok());
+                Self {
+                    started_at,
+                    time_limit,
+                    iteration_limit,
+                }
+            }
+
+            fn progress(&self, iteration: u64) -> f64 {
+                if let Some(limit) = self.iteration_limit {
+                    return (iteration as f64 / limit.max(1) as f64).clamp(0.0, 1.0);
+                }
+                (self.started_at.elapsed().as_secs_f64() / self.time_limit.as_secs_f64())
+                    .clamp(0.0, 1.0)
+            }
+
+            fn has_next(&self, iteration: u64) -> bool {
+                if let Some(limit) = self.iteration_limit {
+                    iteration < limit
+                } else {
+                    self.started_at.elapsed() < self.time_limit
+                }
+            }
+        }
+
+        /// 山登りと焼きなましの共通ループ。問題ごとの差はLocalSearchStateへ閉じ込める。
+        pub fn optimize<S, R>(
+            input: &S::Input,
+            mut current: S,
+            acceptance: Acceptance,
+            budget: SearchBudget,
+            rng: &mut R,
+        ) -> S
+        where
+            S: LocalSearchState,
+            R: Rng + ?Sized,
+        {
+            let mut best = current.clone();
+            let mut current_value = current.evaluated_value(input);
+            let mut best_value = current_value;
+            let mut iteration = 0;
+            let collect_deltas = std::env::var_os("AHC_SAMPLE_DELTAS").is_some();
+            let mut bad_deltas = Vec::with_capacity(if collect_deltas { 10_000 } else { 0 });
+
+            if let Acceptance::SimulatedAnnealing {
+                start_temperature,
+                end_temperature,
+            } = acceptance
+            {
+                assert!(start_temperature > 0.0 && end_temperature > 0.0);
+            }
+
+            while budget.has_next(iteration) {
+                let Some(movement) = current.propose_move(input, rng) else {
+                    break;
+                };
+                #[cfg(debug_assertions)]
+                let before_move = current.clone();
+                current.apply_move(input, &movement);
+                // 棄却する候補も検算する。debugでは速さより更新漏れの発見を優先する。
+                #[cfg(debug_assertions)]
+                current.debug_validate(input);
+                let next_value = current.evaluated_value(input);
+                let delta = next_value - current_value;
+                if collect_deltas {
+                    if delta < 0 && bad_deltas.len() < 10_000 {
+                        bad_deltas.push(-delta);
+                    }
+                    current.undo_move(input, &movement);
+                    #[cfg(debug_assertions)]
+                    debug_assert_eq!(current, before_move, "apply_move + undo_move changed State");
+                    iteration += 1;
+                    continue;
+                }
+                let progress = budget.progress(iteration);
+                let accepted = match acceptance {
+                    Acceptance::HillClimbing => delta >= 0,
+                    Acceptance::SimulatedAnnealing {
+                        start_temperature,
+                        end_temperature,
+                    } => {
+                        let temperature =
+                            start_temperature.powf(1.0 - progress) * end_temperature.powf(progress);
+                        delta >= 0 || rng.random::<f64>() < (delta as f64 / temperature).exp()
+                    }
+                };
+
+                if accepted {
+                    current_value = next_value;
+                    if current_value > best_value {
+                        best = current.clone();
+                        best_value = current_value;
+                    }
+                } else {
+                    current.undo_move(input, &movement);
+                    #[cfg(debug_assertions)]
+                    debug_assert_eq!(current, before_move, "apply_move + undo_move changed State");
+                }
+
+                #[cfg(debug_assertions)]
+                if iteration % 100 == 0 {
+                    current.debug_validate(input);
+                }
+                iteration += 1;
+            }
+
+            #[cfg(debug_assertions)]
+            best.debug_validate(input);
+            if collect_deltas {
+                print_delta_stats(&mut bad_deltas);
+            }
+            best
+        }
+
+        fn print_delta_stats(values: &mut [i64]) {
+            if values.is_empty() {
+                eprintln!("AHC_DELTA_SAMPLES count=0");
+                return;
+            }
+            values.sort_unstable();
+            let median = values[values.len() / 2];
+            let p90 = values[values.len() * 9 / 10];
+            eprintln!(
+        "AHC_DELTA_SAMPLES count={} median={} p90={} start_candidates=[{:.1},{:.1},{:.1}] end_candidates=[{:.2},{:.2},{:.2}]",
+        values.len(),
+        median,
+        p90,
+        median as f64,
+        median as f64 * 2.0,
+        median as f64 * 5.0,
+        median as f64 * 0.005,
+        median as f64 * 0.02,
+        median as f64 * 0.1,
+    );
+        }
+    }
+    mod state {
+        use super::engine::LocalSearchState;
+        use crate::problem::{calculate_value, validate_output, Input, Output, TYPES};
+        use rand::Rng;
+
+        // 【局所探索の変更箇所】完成したscheduleを直接変更する例。
+        // 最初は全体再計算で正しさを確認し、必要になってから差分評価へ置き換える。
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub struct State {
+            output: Output,
+            value: i64,
+        }
+
+        // undoに必要な変更前の値も保持する。
+        #[derive(Debug, Clone)]
+        pub struct Move {
+            day: usize,
+            before: usize,
+            after: usize,
+        }
+
+        impl State {
+            pub fn new(input: &Input, output: Output) -> Self {
+                let value = calculate_value(input, &output);
+                Self { output, value }
+            }
+            pub fn into_output(self) -> Output {
+                self.output
+            }
+        }
+
+        impl LocalSearchState for State {
+            type Input = Input;
+            type Move = Move;
+            fn evaluated_value(&self, _input: &Input) -> i64 {
+                self.value
+            }
+
+            fn propose_move<R: Rng + ?Sized>(&self, _input: &Input, rng: &mut R) -> Option<Move> {
+                // 【変更: 近傍生成】scheduleの1日変更を、自分の解に対する合法な変更へ置き換える。
+                if self.output.schedule.is_empty() {
+                    return None;
+                }
+                let day = rng.random_range(0..self.output.schedule.len());
+                let before = self.output.schedule[day];
+                let after = (before + rng.random_range(1..TYPES)) % TYPES;
+                Some(Move { day, before, after })
+            }
+
+            fn apply_move(&mut self, input: &Input, movement: &Move) {
+                // 【変更: 適用と評価】出力と評価を同時に更新する。最初は全体再計算でよい。
+                debug_assert_eq!(self.output.schedule[movement.day], movement.before);
+                self.output.schedule[movement.day] = movement.after;
+                self.value = calculate_value(input, &self.output);
+            }
+
+            fn undo_move(&mut self, input: &Input, movement: &Move) {
+                // 【変更: 取り消し】Moveに保持した変更前の値で、出力も評価も元に戻す。
+                self.output.schedule[movement.day] = movement.before;
+                self.value = calculate_value(input, &self.output);
+            }
+
+            fn debug_validate(&self, input: &Input) {
+                // 【変更: 検算】自分の出力制約と、キャッシュの全体再計算を確認する。
+                validate_output(input, &self.output).expect("invalid local-search output");
+                debug_assert_eq!(self.value, calculate_value(input, &self.output));
+            }
+        }
+    }
+
+    pub fn improve(
+        input: &crate::problem::Input,
+        initial_output: crate::problem::Output,
+        started_at: std::time::Instant,
+    ) -> crate::problem::Output {
+        use rand::SeedableRng;
+        let initial = state::State::new(input, initial_output);
+        // 【時間】入力・初期解生成も含む。実行環境に合わせて余裕を持たせる。
+        let budget =
+            engine::SearchBudget::from_env(started_at, std::time::Duration::from_millis(1_800));
+        let mut rng = rand_pcg::Pcg64Mcg::seed_from_u64(42);
+        // 【採否】山登りは engine::Acceptance::HillClimbing に変更する。
+        // 温度は1近傍の改悪幅に合わせる。下記はintro用の例。
+        let acceptance = engine::Acceptance::SimulatedAnnealing {
+            start_temperature: 2_000.0,
+            end_temperature: 10.0,
+        };
+        engine::optimize(input, initial, acceptance, budget, &mut rng).into_output()
+    }
+}

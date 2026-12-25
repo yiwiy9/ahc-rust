@@ -24,6 +24,7 @@
     "./contests/ahc070/Cargo.toml",
     "./contests/ahc071/Cargo.toml",
     "./contests/ahc073/Cargo.toml",
+    "./contests/c-league2026-2-open/Cargo.toml",
     "./contests/intro-heuristics/Cargo.toml"
   ],
   "search.exclude": {
