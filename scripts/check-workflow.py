@@ -48,6 +48,21 @@ def main():
     assert exported.stat().st_size > 0 and clipboard.read_bytes() == exported.read_bytes()
     assert list((contest / 'visualizations').rglob('*.html'))
 
+    # An accidentally deleted URL is restored in the export, never in the editable source.
+    url = 'https://github.com/yiwiy9/ahc-rust/tree/main/templates'
+    lite = contest / 'src/bin/lite.rs'
+    edited = (contest / 'samples/lite.rs').read_text().split('\n', 1)[1]
+    assert url not in edited
+    lite.write_text(edited)
+    run('./scripts/beam.sh', 'lite', '1')
+    run('./scripts/export.sh', 'beam')
+    copied = clipboard.read_text()
+    assert copied == (contest / 'submit/beam.rs').read_text() and copied.count(url) == 1
+    assert url not in (contest / 'src/bin/beam.rs').read_text()
+    run('./scripts/export.sh', 'lite', '--file-only')
+    assert (contest / 'submit/lite.rs').read_text().count(url) == 1
+    assert lite.read_text() == edited and clipboard.read_text() == copied
+
     # Restoring uses the saved source and keeps a backup of subsequent edits.
     source.write_text(source.read_text() + '\n// change after saving\n')
     run('./scripts/restore.sh', '1')
@@ -57,6 +72,13 @@ def main():
     (contest / 'src/bin/panic_check.rs').write_text('fn main() { panic!("workflow panic check"); }\n')
     assert run('./scripts/debug.sh', 'panic_check', '0', check=False).returncode != 0
     assert 'workflow panic check' in (contest / 'results/logs/panic_check/debug/0000.log').read_text()
+    # The intro vis prints both a score of zero and the reason on stdout.
+    (contest / 'src/bin/invalid.rs').write_text('fn main() { println!("27"); }\n')
+    invalid = run('./scripts/run-one.sh', 'invalid', '0', '--no-vis', capture_output=True, text=True)
+    assert 'score=0' in invalid.stdout and 'Out of range: 27' in invalid.stderr, invalid
+    assert 'Out of range: 27' in (contest / 'results/logs/invalid/release/0000.log').read_text()
+    run('./scripts/export.sh', 'invalid', '--file-only')
+    assert (contest / 'submit/invalid.rs').read_bytes() == (contest / 'src/bin/invalid.rs').read_bytes()
     print(f'Workflow verification passed: {contest}')
 
 

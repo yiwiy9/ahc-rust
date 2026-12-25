@@ -9,6 +9,9 @@ mod framework {
     pub mod beam {
         include!("framework/beam.rs");
     }
+    pub mod edge_beam {
+        include!("framework/edge_beam.rs");
+    }
     pub mod beam_fast {
         include!("framework/beam_fast.rs");
     }
@@ -67,6 +70,13 @@ impl framework::constructive::ConstructiveState for Construction {
     }
 }
 
+impl framework::edge_beam::Reversible for Construction {
+    fn undo(&mut self, input: &Input, action: &usize) {
+        assert_eq!(self.actions.pop(), Some(*action));
+        self.score -= input.rewards[self.actions.len()] * *action as i64;
+    }
+}
+
 #[test]
 fn construction_engines_share_non_clone_input() {
     let input = Input {
@@ -88,6 +98,10 @@ fn construction_engines_share_non_clone_input() {
         framework::beam_fast::solve_beam_fast(&input, initial.clone(), 4),
         greedy
     );
+    assert_eq!(
+        framework::edge_beam::solve_edge_beam(&input, initial.clone(), 4),
+        greedy
+    );
     let mut rng = Pcg64Mcg::seed_from_u64(42);
     assert_eq!(
         framework::random_search::solve_random_search(&input, &initial, 100, &mut rng),
@@ -95,12 +109,14 @@ fn construction_engines_share_non_clone_input() {
     );
 }
 
+#[derive(PartialEq)]
 struct PreviewInput {
     clones: std::cell::Cell<usize>,
     depth: usize,
     branching: usize,
 }
 
+#[derive(PartialEq)]
 struct PreviewState<'a> {
     input: &'a PreviewInput,
     path: Vec<usize>,
@@ -147,6 +163,13 @@ impl framework::constructive::ConstructiveState for PreviewState<'_> {
     }
 }
 
+impl framework::edge_beam::Reversible for PreviewState<'_> {
+    fn undo(&mut self, _: &PreviewInput, action: &usize) {
+        self.path.pop();
+        self.score -= *action as i64;
+    }
+}
+
 fn preview_state(input: &PreviewInput, incorrect_preview: bool) -> PreviewState<'_> {
     PreviewState {
         input,
@@ -186,7 +209,10 @@ fn release_copies_only_retained_states_with_lightweight_evaluation() {
     assert_eq!(input.clones.replace(0), 4 * 3);
     framework::beam_fast::solve_beam_fast(&input, preview_state(&input, false), 3);
     // 最初の状態の保持に1回、その後は各層の採用3状態だけ。
-    assert_eq!(input.clones.get(), 1 + 4 * 3);
+    assert_eq!(input.clones.replace(0), 1 + 4 * 3);
+    let result = framework::edge_beam::solve_edge_beam(&input, preview_state(&input, false), 3);
+    assert_eq!(result.path, vec![49; 4]);
+    assert_eq!(input.clones.get(), 0);
 }
 
 #[test]
@@ -340,4 +366,69 @@ fn hill_and_annealing_rebuild_and_restore_output() {
         assert_eq!(best.score, 0);
         assert_eq!(best.output, 6);
     }
+}
+
+// Branch factors, ties and parent ranking change across layers. The edge traversal
+// visits leaves in tree order, which need not be the order of the reference beam.
+#[derive(Debug, PartialEq, Clone)]
+struct Walk {
+    path: Vec<usize>,
+    score: i64,
+    bad_undo: bool,
+}
+impl framework::constructive::ConstructiveState for Walk {
+    type Input = usize;
+    type Action = (usize, i64);
+    fn is_complete(&self, n: &usize) -> bool {
+        self.path.len() == *n
+    }
+    fn legal_actions(&self, _: &usize) -> Vec<Self::Action> {
+        let last = self.path.last().copied().unwrap_or(0);
+        let branches = 1 + (last + self.path.len() * 3) % 5;
+        (0..branches).map(|a| (a, self.score)).collect()
+    }
+    fn advance(&mut self, _: &usize, &(a, old): &Self::Action) {
+        self.path.push(a);
+        self.score = (old * 3 + a as i64 * 7 + self.path.len() as i64) % 11 - 4;
+    }
+    fn evaluated_value(&self, _: &usize) -> i64 {
+        self.score
+    }
+}
+impl framework::edge_beam::Reversible for Walk {
+    fn undo(&mut self, _: &usize, &(_, old): &Self::Action) {
+        if !self.bad_undo {
+            self.path.pop();
+        }
+        self.score = old;
+    }
+}
+#[test]
+fn edge_matches_beam_across_pruning_ties_and_single_paths() {
+    for n in [0, 1, 2, 3, 5, 13, 64, 140] {
+        for width in [1, 2, 3, 6, 11, 32] {
+            let initial = Walk {
+                path: vec![],
+                score: 0,
+                bad_undo: false,
+            };
+            let expected = framework::beam::solve_beam(&n, initial.clone(), width);
+            let got = framework::edge_beam::solve_edge_beam(&n, initial, width);
+            assert_eq!(got, expected, "depth={n} width={width}");
+        }
+    }
+}
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "undo must restore")]
+fn edge_debug_detects_stale_history_even_when_score_matches() {
+    framework::edge_beam::solve_edge_beam(
+        &1,
+        Walk {
+            path: vec![],
+            score: 0,
+            bad_undo: true,
+        },
+        1,
+    );
 }

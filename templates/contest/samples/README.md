@@ -1,5 +1,9 @@
 # 探索の追加
 
+`--lite` と過去問の練習例では [短い貪欲の手順](../../../docs/lite-rehearsal.md) を使います。`lite_beam.rs` と `lite_edge.rs` は `./scripts/beam.sh` が追加する部分です。intro 用の初期コードは軽量版が `lite.rs`、通常版が `complete/greedy.rs` です。
+
+## 通常版の使い方
+
 基本は **1解法1ファイル** です。自分が作った貪欲版を複製し、このフォルダの追加コードを末尾へ貼ります。入出力やStateをサンプルのintro実装に戻す必要はありません。追加コードにあるコメントどおりmainを変更してください。
 
 貼るのは **新規生成されたコンテスト内の `samples/*.rs`** です。リポジトリ直下の `templates/` は保守用の生成元で、includeが残るため直接貼る用途ではありません。
@@ -7,8 +11,9 @@
 | 追加部分 | 内容 | mainの変更 |
 | --- | --- | --- |
 | `beam.rs` | 軽量評価して上位だけ状態を作るビーム | solve_greedyの1行を差し替え |
-| `beam_fast.rs` | 採用手の履歴を最後に再生するビーム | 同上 |
-| `random_search.rs` | 評価上位K候補から乱択し、複数回構築 | 同上 |
+| `edge_beam.rs` | 状態を1個だけ持つ固定深さの差分ビーム | Reversible の undo を実装して呼び出しを変更 |
+| `beam_fast.rs` | 採用手の履歴を最後に再生するビーム | solve_greedyの1行を差し替え |
+| `random_search.rs` | 評価上位K候補から乱択し、複数回構築 | solve_greedyの1行を差し替え |
 | `local_search_direct.rs` | 完成解を1か所変更する焼きなまし | main冒頭で時刻を記録し、貪欲outputをimproveへ渡す |
 | `local_search_rebuild.rs` | パラメータ変更後に解を再構築する焼きなまし | 同上 |
 

@@ -9,6 +9,59 @@ import subprocess
 from verification import ROOT, example_workspace
 
 
+def build_and_generate(contest, environment, cases=2):
+    # Share solver dependencies, but isolate each contest's gen and vis binaries.
+    subprocess.run(['cargo', 'build', '--offline', '--release', '--bins'],
+                   cwd=contest, env=environment, check=True)
+    tools = contest / 'tools/target'
+    subprocess.run(['cargo', 'build', '--offline', '--release', '--manifest-path', 'tools/Cargo.toml'],
+                   cwd=contest, env=dict(environment, CARGO_TARGET_DIR=str(tools)), check=True)
+    seeds = contest / 'seeds.txt'
+    seeds.write_text(''.join(f'{seed}\n' for seed in range(cases)))
+    subprocess.run([tools / 'release/gen', seeds], cwd=contest, env=environment, check=True)
+    return Path(environment['CARGO_TARGET_DIR']) / 'release'
+
+
+def check_practice(problem, width, cases=2):
+    contest, environment = example_workspace('lite-check-', problem)
+    source = contest / 'src/bin/a.rs'
+    original = (ROOT / f'examples/lite/{problem}.rs').read_bytes()
+    assert source.read_bytes() == original
+    assert f'/contests/{problem}/tasks/{problem}_a' in (contest / 'ahc.toml').read_text()
+    # The same tools must also work as a rehearsal without revealing the sample solution.
+    subprocess.run(['./scripts/new.sh', 'rehearsal', f'--example={problem}', '--lite'],
+                   cwd=contest.parents[1], env=environment, check=True)
+    rehearsal = contest.parent / 'rehearsal'
+    starter = (rehearsal / 'src/bin/a.rs').read_bytes()
+    assert starter == (contest / 'samples/lite.rs').read_bytes() != original
+    assert (rehearsal / 'tools/src/lib.rs').read_bytes() == (contest / 'tools/src/lib.rs').read_bytes()
+    assert f'/contests/{problem}/tasks/{problem}_a' in (rehearsal / 'ahc.toml').read_text()
+    for size, extra in [(1, ['--out', 'width1']), (width, []), (width, ['--edge'])]:
+        subprocess.run(['./scripts/beam.sh', 'a', str(size), *extra],
+                       cwd=contest, env=environment, check=True)
+    target = build_and_generate(contest, environment, cases)
+    scores = {'a': [], 'beam': []}
+    for seed in range(cases):
+        path = contest / f'in/{seed:04}.txt'
+        data = path.read_bytes()
+        outputs = {name: subprocess.check_output([target / name], cwd=contest, env=environment, input=data)
+                   for name in ('a', 'width1', 'beam', 'edge')}
+        assert outputs['a'] == outputs['width1'], (problem, seed, 'width 1')
+        assert outputs['beam'] == outputs['edge'], (problem, seed, 'edge')
+        for name, values in scores.items():
+            out = contest / f'{name}-{seed}.txt'
+            out.write_bytes(outputs[name])
+            result = subprocess.check_output([contest / 'tools/target/release/vis', '--no-vis', path, out],
+                                             cwd=contest, env=environment, text=True)
+            # These tools also exit successfully for illegal answers, with an extra diagnostic.
+            match = re.fullmatch(r'Score = (\d+)', result.strip())
+            assert match and int(match[1]) > (150 if problem == 'ahc073' else 0), (problem, seed, name, result)
+            values.append(int(match[1]))
+    assert source.read_bytes() == original
+    (contest / 'verification-scores.json').write_text(json.dumps(scores, indent=2))
+    print(f'Practice verification passed: {contest}')
+
+
 def main():
     destination, environment = example_workspace('template-check-')
     source = destination / 'src/bin/a.rs'
@@ -52,6 +105,18 @@ def main():
         assert 'include!(' not in pasted
         (destination / f'src/bin/pasted_{name}.rs').write_text(pasted)
 
+    # Start from a plain greedy loop. Both engines must preserve the original bin.
+    lite = destination / 'src/bin/lite.rs'
+    shutil.copyfile(destination / 'samples/lite.rs', lite)
+    original_lite = lite.read_bytes()
+    for mode in ('normal', 'edge'):
+        for width in (1, 100):
+            name = f'lite_{mode}_{width}'
+            run('./scripts/beam.sh', 'lite', str(width), '--out', name,
+                *(['--edge'] if mode == 'edge' else []))
+            assert 'include!(' not in (destination / f'src/bin/{name}.rs').read_text()
+    assert lite.read_bytes() == original_lite
+
     tests = destination / 'tests'
     tests.mkdir()
     for name in ['engines.rs', 'intro_samples.rs']:
@@ -68,18 +133,11 @@ def main():
     run('cargo', 'test', '--offline', '--release', '--test', 'engines', '--test', 'intro_samples')
 
     # Build once, then score every complete / manually pasted binary with official tools.
-    run('cargo', 'build', '--offline', '--release', '--bins')
-    tools_environment = dict(environment, CARGO_TARGET_DIR=str(destination / 'tools/target'))
-    subprocess.run(['cargo', 'build', '--offline', '--release', '--manifest-path', 'tools/Cargo.toml'],
-                   cwd=destination, env=tools_environment, check=True)
-    seeds = destination / 'seeds.txt'
-    seeds.write_text('0\n1\n')
-    run(str(destination / 'tools/target/release/gen'), str(seeds))
+    target = build_and_generate(destination, environment)
     environment['AHC_ITERATIONS'] = '20'
     names = ['a', 'manual_copy', 'fallback_copy', *solvers, *(f'pasted_{name}' for name in solvers)]
+    names += ['lite', 'lite_normal_1', 'lite_normal_100', 'lite_edge_1', 'lite_edge_100']
     results = {}
-    # Direct cargo invocations above share a cache; the CLI uses each contest's own target.
-    target = Path(environment['CARGO_TARGET_DIR']) / 'release'
     for name in names:
         scores = []
         for seed in range(2):
@@ -97,14 +155,22 @@ def main():
         run(str(ROOT / 'ahc'), '--contest', str(destination), 'export', '--solver', name)
         exported = destination / 'src/bin/exported_check.rs'
         shutil.copyfile(destination / f'submit/{name}.rs', exported)
+        assert exported.read_text().count('https://github.com/yiwiy9/ahc-rust/tree/main/templates') == 1
         run('cargo', 'check', '--offline', '--bin', 'exported_check')
     for name in solvers:
         assert results[name] == results[f'pasted_{name}'], name
     assert results['a'] == results['manual_copy']
     assert results['a'] == results['fallback_copy']
+    for seed in range(2):
+        for group in [('a', 'lite', 'lite_normal_1', 'lite_edge_1'),
+                      ('beam', 'lite_normal_100', 'lite_edge_100')]:
+            outputs = [(destination / f'{name}-{seed}.txt').read_bytes() for name in group]
+            assert all(output == outputs[0] for output in outputs), (seed, group)
     assert source.read_text() == initial, 'build/run/export must not regenerate edited sources'
     (destination / 'verification-scores.json').write_text(json.dumps(results, indent=2))
     print(f'Template verification passed: {destination}')
+    check_practice('ahc071', 32)
+    check_practice('ahc073', 100)
 
 
 if __name__ == '__main__':

@@ -10,17 +10,18 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def example_workspace(prefix):
+def example_workspace(prefix, problem='intro-heuristics'):
     work = ROOT / '.tools'
     work.mkdir(exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix=prefix, dir=work))
     (workspace / '.ahc-root').write_text('verification workspace\n')
     shutil.copytree(ROOT / 'templates', workspace / 'templates')
+    shutil.copytree(ROOT / 'examples', workspace / 'examples')
     shutil.copytree(ROOT / 'docs', workspace / 'docs')
     shutil.copyfile(ROOT / 'README.md', workspace / 'README.md')
     shutil.copytree(ROOT / 'scripts', workspace / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
-    tools = workspace / 'contests/intro-heuristics/tools'
-    shutil.copytree(ROOT / 'contests/intro-heuristics/tools', tools,
+    tools = Path('contests') / problem / 'tools'
+    shutil.copytree(ROOT / tools, workspace / tools,
                     ignore=shutil.ignore_patterns('target', 'in', '.git'))
     (workspace / 'ahc').write_text('#!/bin/sh\nexec ' + shlex.quote(str(ROOT / 'ahc')) + ' "$@"\n')
     (workspace / 'ahc').chmod(0o755)
@@ -28,9 +29,11 @@ def example_workspace(prefix):
                        CARGO_TARGET_DIR=str(work / 'verification-target'))
     environment.pop('AHC_SAMPLE_DELTAS', None)
     environment.pop('AHC_ITERATIONS', None)
-    subprocess.run(['./scripts/new.sh', 'intro-example', '--example'],
+    name, flag = ('intro-example', '--example') if problem == 'intro-heuristics' else (
+        f'{problem}-example', f'--example={problem}')
+    subprocess.run(['./scripts/new.sh', name, flag],
                    cwd=workspace, env=environment, check=True)
-    contest = workspace / 'contests/intro-example'
+    contest = workspace / 'contests' / name
     # New README links must resolve from the generated layout, not the template tree.
     for readme in [contest / 'README.md', contest / 'samples/README.md']:
         for link in re.findall(r'\]\(([^)]+)\)', readme.read_text()):

@@ -47,6 +47,8 @@ VS Codeの `references/` 経由では読み取り専用。これはエディタ�
 
 ## テンプレートの入力とState
 
+短い貪欲から始める場合は [lite の手順](lite-rehearsal.md) を参照。`./scripts/new.sh ahcNNN --lite` は固定手数のループを生成する。`--example=ahc071` と `--example=ahc073` は同じループで動く[解答例](lite.md)を用意する。`--lite` を併用すると公式ツールと本番用の初期コードが入る。以下は通常版の説明。
+
 newは生成元を一度だけ結合し、`src/bin/a.rs`一枚を作る。その後のbuild/runで生成し直さない。proconioの型付き入力、Output、ConstructiveState、貪欲とmainが同じファイルに入る。初期実装はintroで動く例なので、新問題ではコメントの「変更1〜6」を置き換える。
 
 `Input`はmainで一つ保持し、探索やStateへ&Inputを渡す。Stateは部分解とキャッシュだけを持ち、Input: Cloneは不要。文字列化は出力時に行う。
@@ -75,6 +77,8 @@ python3 scripts/check-workflow.py
 ```
 
 後半二つは `.tools/` に隔離したコピーを生成し、実際のコンテストのソースや記録を書き換えない。検証用ディレクトリは調査のため残す。依存がキャッシュにない端末ではoffline実行に失敗するので、通信可能な事前準備時に依存取得が必要。
+
+`check-templates.py` は intro に加えて AHC071 と AHC073 の練習環境も作る。seed 0、1 を公式ツールで採点し、貪欲と幅1の一致、通常ビームと差分ビームの一致、元のソースが変わらないことを検証する。
 
 debugでは候補の採否に関係なく `debug_validate` を呼ぶ。問題固有の検算を書かなければ何も検出できない。重い検算ではdebugが遅くなるため、時間評価はrelease、正しさの確認は小さい入力・固定反復で分ける。
 

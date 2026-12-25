@@ -1,8 +1,10 @@
 # __CONTEST_ID__
 
-**編集するのは `src/bin/a.rs` 一枚です。** 入出力・構築State・貪欲の探索が入っています。生成時だけ結合しており、buildやrunで上書きしません。
+**編集するのは `src/bin/a.rs` 一枚です。** buildやrunで上書きしません。
 
-最初のコードはintro-heuristics Aで動く例です。今回の問題に使うときは、コメントの「変更1〜6」を問題文に合わせます。最初から今回の問題への合法解にはなっていません。
+`--lite` で作った場合は [予行演習と本番の手順](../../docs/lite-rehearsal.md) を使います。最初は `src/bin/a.rs` の変更1〜4を編集します。通常ビームへは `./scripts/beam.sh a 100`、差分ビームへは `undo` を書いて `./scripts/beam.sh a 100 --edge`。元の貪欲を残して別の bin を作ります。
+
+`--example=ahc071` または `--example=ahc073` だけで作成した場合は、その問題の[解答例](../../docs/lite.md)が入っています。`--lite` を付けた場合や通常の新規作成では intro-heuristics A の例を今回の問題に合わせます。通常版ならコメントの「変更1〜6」が目印です。
 
 採点設定は必要に応じて `ahc.toml` を変更します。公式得点が小さいほどよい場合の `score_direction` は `minimize`。これは探索内の評価値の符号とは別の設定です。
 
@@ -20,7 +22,7 @@ bin名→seed / 件数の順。run時にビルドするため、事前のbuild�
 
 `save` は採点と保存が終わるまで待ちます。成功表示後に次の案へ進みます。`run-one` / `run-all` だけではソースの版は保存しません。`export` は提出ファイルを保存し、クリップボードにもコピーします。ファイル保存だけなら `./scripts/export.sh a --file-only`。
 
-## 別案を試す
+## 通常版で別案を試す
 
 ```sh
 cp -n src/bin/a.rs src/bin/beam.rs

@@ -1,6 +1,19 @@
 # テンプレートの生成元
 
-ここは保守用に分割したソースです。競技中に貼るコードは、新規生成したコンテスト内の `samples/*.rs` を使います。そちらはincludeを展開済みなので、一枚のbinへそのまま貼れます。
+提出コードの冒頭にあるURLはこのディレクトリを指します。`new` と `beam` は以下のソースの `include!` を展開し、1ファイルにまとめます。
+
+| lite の構成 | 生成元 |
+| --- | --- |
+| 貪欲 | [初期コード](contest/src/lite.rs) |
+| 通常ビーム | [呼び出し](snippets/lite_beam.rs)・[探索](framework/beam.rs) |
+| 差分ビーム | [呼び出し](snippets/lite_edge.rs)・[探索](framework/edge_beam.rs) |
+| 両ビーム共通 | [choices と apply の接続](snippets/lite_adapter.rs)・[候補の選抜](contest/src/framework/constructive.rs) |
+
+[解答例なしで始める手順](../docs/lite-rehearsal.md)と[過去問のサンプル実装](../examples/lite)もあります。
+
+## 通常版とその他の構成
+
+競技中に貼るコードは、新規生成したコンテスト内の `samples/*.rs` を使います。そちらはincludeを展開済みなので、一枚のbinへそのまま貼れます。
 
 ```sh
 ./scripts/new.sh intro-practice --example

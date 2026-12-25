@@ -38,9 +38,26 @@ enum Commands {
         contest_id: String,
         #[arg(long)]
         tools_url: Option<String>,
-        /// Use the bundled intro-heuristics example and tools without downloading.
-        #[arg(long, conflicts_with = "tools_url")]
-        example: bool,
+        /// Use bundled tools and a sample solver. Add --lite to solve a past AHC yourself.
+        #[arg(long, conflicts_with = "tools_url", num_args = 0..=1, require_equals = true,
+              default_missing_value = "intro-heuristics", value_parser = ["intro-heuristics", "ahc071", "ahc073"])]
+        example: Option<String>,
+        /// Start a.rs with the short intro-heuristics greedy loop, even with --example=ahcNNN.
+        #[arg(long)]
+        lite: bool,
+    },
+    /// Copy a lite greedy solver to a new self-contained beam solver.
+    Beam {
+        #[arg(default_value = "a")]
+        solver: String,
+        #[arg(default_value_t = 100)]
+        width: usize,
+        /// Use the reversible engine (requires undo).
+        #[arg(long)]
+        edge: bool,
+        /// Output bin name (defaults to beam or edge).
+        #[arg(long)]
+        out: Option<String>,
     },
     /// Download or replace the official tools for an existing contest.
     Tools {
@@ -393,12 +410,22 @@ fn main() -> Result<()> {
             contest_id,
             tools_url,
             example,
+            lite,
         } => {
-            if example {
-                new_example(&root, &contest_id)
+            if let Some(problem) = example {
+                new_example(&root, &contest_id, &problem, lite)
             } else {
-                new_contest(&root, &contest_id, tools_url.as_deref())
+                new_contest(&root, &contest_id, tools_url.as_deref(), lite)
             }
+        }
+        Commands::Beam {
+            solver,
+            width,
+            edge,
+            out,
+        } => {
+            let contest = resolve_contest(&root, cli.contest.as_deref())?;
+            copy_lite_beam(&contest, &solver, width, edge, out.as_deref())
         }
         Commands::Tools { url } => {
             let contest = resolve_contest(&root, cli.contest.as_deref())?;
@@ -710,7 +737,7 @@ fn git_output<const N: usize>(path: &Path, args: [&str; N]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>) -> Result<()> {
+fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>, lite: bool) -> Result<()> {
     validate_contest_id(contest_id)?;
     let destination = root.join("contests").join(contest_id);
     if destination.exists() {
@@ -733,7 +760,7 @@ fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>) -> Result
             match discover_tools_url(contest_id) {
                 Ok(url) => url,
                 Err(_) => {
-                    create_contest_scaffold(root, contest_id, &destination)?;
+                    create_contest_scaffold(root, contest_id, &destination, lite)?;
                     register_vscode_linked_projects(root)?;
                     eprintln!("Warning: official tools URL was not found automatically.");
                     eprintln!("Created the contest workspace without official tools.");
@@ -747,7 +774,7 @@ fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>) -> Result
         }
     };
 
-    create_contest_scaffold(root, contest_id, &destination)?;
+    create_contest_scaffold(root, contest_id, &destination, lite)?;
     if let Err(error) = install_official_tools(&destination, &url) {
         fs::remove_dir_all(&destination).ok();
         return Err(error)
@@ -761,16 +788,33 @@ fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>) -> Result
     Ok(())
 }
 
-fn create_contest_scaffold(root: &Path, contest_id: &str, destination: &Path) -> Result<()> {
+fn create_contest_scaffold(
+    root: &Path,
+    contest_id: &str,
+    destination: &Path,
+    lite: bool,
+) -> Result<()> {
     if destination.exists() {
         bail!("contest already exists: {}", destination.display());
     }
     let template = root.join("templates/contest");
     // Render before creating anything. Broken template includes leave no partial workspace.
-    let mut sources = vec![(
-        "src/bin/a.rs".to_string(),
-        render_template(&template.join("src/bin/a.rs"))?,
-    )];
+    let full = render_template(&template.join("src/bin/a.rs"))?;
+    let small = render_template(&template.join("src/lite.rs"))?;
+    let mut sources = vec![
+        (
+            "src/bin/a.rs".to_string(),
+            if lite { small.clone() } else { full.clone() },
+        ),
+        ("samples/lite.rs".to_string(), small),
+        ("samples/complete/greedy.rs".to_string(), full),
+    ];
+    for name in ["lite_beam", "lite_edge", "edge_beam"] {
+        sources.push((
+            format!("samples/{name}.rs"),
+            render_template(&root.join(format!("templates/snippets/{name}.rs")))?,
+        ));
+    }
     for solver in [
         "beam",
         "beam_fast",
@@ -817,6 +861,49 @@ fn create_contest_scaffold(root: &Path, contest_id: &str, destination: &Path) ->
     result
 }
 
+// Transform only the lite entry point. Never edit the original or overwrite an experiment.
+fn copy_lite_beam(
+    contest: &Path,
+    solver: &str,
+    width: usize,
+    edge: bool,
+    out: Option<&str>,
+) -> Result<()> {
+    let name = out.unwrap_or(if edge { "edge" } else { "beam" });
+    validate_solver_name(solver)?;
+    validate_solver_name(name)?;
+    if width == 0 {
+        bail!("ビーム幅は1以上を指定してください");
+    }
+    let src = fs::read_to_string(contest.join(format!("src/bin/{solver}.rs")))?;
+    let call = Regex::new(r"(?m)^([ \t]*let[ \t]+(?:mut[ \t]+)?\w+\s*=\s*)greedy\s*\(")?;
+    if !src.contains("// AHC_LITE_V1") || call.find_iter(&src).count() != 1 {
+        bail!("lite 専用です。samples/lite.rs の let answer = greedy(...); を1つ残してください。ConstructiveState なら samples/beam.rs または samples/edge_beam.rs を使えます");
+    }
+    if edge && !Regex::new(r"(?m)^[ \t]*fn undo\s*\(")?.is_match(&src) {
+        bail!("差分版には apply を戻す fn undo が必要です。samples/lite.rs を参照してください");
+    }
+    let mode = if edge { "edge" } else { "beam" };
+    let snippet = fs::read_to_string(contest.join(format!("samples/lite_{mode}.rs")))?;
+    let marker = "const WIDTH: usize = 100;";
+    if snippet.matches(marker).count() != 1 {
+        bail!("samples/lite_{mode}.rs のビーム幅を特定できません");
+    }
+    let snippet = snippet.replace(marker, &format!("const WIDTH: usize = {width};"));
+    let source = call.replace(&src, format!("${{1}}search_{mode}("));
+    let path = contest.join(format!("src/bin/{name}.rs"));
+    let mut file = File::create_new(&path).with_context(|| {
+        format!(
+            "{} を作成できません。既存ファイルは上書きしません。別名は --out <bin>",
+            path.display()
+        )
+    })?;
+    writeln!(file, "{source}\n{snippet}")?;
+    println!("Created: src/bin/{name}.rs (width={width})");
+    println!("Next: ./scripts/debug.sh {name} 0");
+    Ok(())
+}
+
 fn render_template(path: &Path) -> Result<String> {
     let source = expand_includes(path, &mut Vec::new())?;
     // Remove maintenance boundaries and this machine's absolute paths.
@@ -850,14 +937,14 @@ fn render_template(path: &Path) -> Result<String> {
     String::from_utf8(output.stdout).context("rustfmt output was not UTF-8")
 }
 
-fn new_example(root: &Path, contest_id: &str) -> Result<()> {
+fn new_example(root: &Path, contest_id: &str, problem: &str, lite: bool) -> Result<()> {
     validate_contest_id(contest_id)?;
     let destination = root.join("contests").join(contest_id);
-    let tools = root.join("contests/intro-heuristics/tools");
+    let tools = root.join("contests").join(problem).join("tools");
     if !tools.join("Cargo.toml").is_file() {
-        bail!("bundled intro-heuristics tools were not found");
+        bail!("bundled {problem} tools were not found");
     }
-    create_contest_scaffold(root, contest_id, &destination)?;
+    create_contest_scaffold(root, contest_id, &destination, lite)?;
     let installed = (|| -> Result<()> {
         let target = destination.join("tools");
         fs::create_dir_all(&target)?;
@@ -868,24 +955,37 @@ fn new_example(root: &Path, contest_id: &str) -> Result<()> {
             }
         }
         ensure_standalone_tools_manifest(&target)?;
+        let url = if problem == "intro-heuristics" {
+            "https://img.atcoder.jp/intro-heuristics/vis.html?lang=ja".to_string()
+        } else {
+            // With --lite, keep exactly the same starter as a fresh contest.
+            if !lite {
+                let source = root.join(format!("examples/lite/{problem}.rs"));
+                fs::copy(&source, destination.join("src/bin/a.rs"))
+                    .with_context(|| format!("failed to copy {}", source.display()))?;
+            }
+            format!("https://atcoder.jp/contests/{problem}/tasks/{problem}_a")
+        };
         let config_path = destination.join("ahc.toml");
         let config = fs::read_to_string(&config_path)?.replace(
             &format!("https://atcoder.jp/contests/{contest_id}/tasks/{contest_id}_a"),
-            "https://img.atcoder.jp/intro-heuristics/vis.html?lang=ja",
+            &url,
         );
         fs::write(config_path, config)?;
         Ok(())
     })();
     if let Err(error) = installed {
         fs::remove_dir_all(&destination).ok();
-        return Err(error).context("example tools could not be copied; workspace was removed");
+        return Err(error).context("example setup failed; workspace was removed");
     }
     register_vscode_linked_projects(root)?;
-    println!(
-        "Created intro-heuristics example: {}",
-        destination.display()
-    );
-    println!("Next: cd contests/{contest_id} && ./scripts/run-one.sh a 0");
+    println!("Created {problem} example: {}", destination.display());
+    if lite && problem != "intro-heuristics" {
+        println!("Next: cd contests/{contest_id} && ./scripts/build.sh a");
+        println!("解答例なし。採点前に src/bin/a.rs の変更1〜4を {problem} に合わせてください。");
+    } else {
+        println!("Next: cd contests/{contest_id} && ./scripts/run-one.sh a 0");
+    }
     Ok(())
 }
 
@@ -1352,17 +1452,14 @@ fn score_and_visualize(
             .current_dir(&work)
             .output()
             .context("official visualizer failed to start")?;
-        if !command_output.status.success() {
-            bail!(
-                "official visualizer failed: {}",
-                String::from_utf8_lossy(&command_output.stderr)
-            );
-        }
         score_text = format!(
             "{}\n{}",
             String::from_utf8_lossy(&command_output.stdout),
             String::from_utf8_lossy(&command_output.stderr)
         );
+        if !command_output.status.success() {
+            bail!("official visualizer failed: {}", score_text.trim());
+        }
         let generated = work.join("vis.html");
         if create_visualization && generated.is_file() {
             let destination =
@@ -1383,6 +1480,19 @@ fn score_and_visualize(
     let score = captures[1]
         .parse::<i64>()
         .context("official score was not an integer")?;
+    // Official tools may exit successfully even for invalid answers. A legitimate
+    // zero is possible too, so surface the diagnostic without guessing a verdict.
+    if visualizer.is_some() {
+        let details = regex.replace(&score_text, "");
+        let details = details.trim();
+        if !details.is_empty() {
+            writeln!(
+                OpenOptions::new().append(true).open(log)?,
+                "[vis] {details}"
+            )?;
+            eprintln!("[vis seed={seed_id}] {details}");
+        }
+    }
     Ok((score, visualization_path))
 }
 
@@ -2073,13 +2183,30 @@ fn find_snapshot<'a>(entries: &'a [SnapshotEntry], query: &str) -> Result<&'a Sn
     }
 }
 
+const TEMPLATE_URL: &str = "https://github.com/yiwiy9/ahc-rust/tree/main/templates";
+
 fn export_solver(contest: &Path, solver: &str, clipboard: bool) -> Result<()> {
     let source = contest.join(format!("src/bin/{solver}.rs"));
     if !source.is_file() {
         bail!("solver source was not found: {}", source.display());
     }
     let mut stack = Vec::new();
-    let expanded = expand_includes(&source, &mut stack)?;
+    let mut expanded = expand_includes(&source, &mut stack)?;
+    // Preserve attribution even if the URL line was lost during editing.
+    // Never label an unrecognized, handwritten solver as template code.
+    let has_url = expanded.lines().any(|line| {
+        line.trim_start().starts_with("//") && line.split_whitespace().any(|s| s == TEMPLATE_URL)
+    });
+    if has_url {
+        println!("Template URL: {TEMPLATE_URL}");
+    } else if expanded.lines().any(|line| {
+        line.starts_with("// AHC_LITE_V1") || line.starts_with("// AHC_SINGLE_FILE_TEMPLATE_V1")
+    }) {
+        expanded.insert_str(0, &format!("// AI-assisted template: {TEMPLATE_URL}\n"));
+        println!("提出用コードにテンプレートURLを補いました: {TEMPLATE_URL}");
+    } else {
+        eprintln!("テンプレートURLが見つかりません。使用した場合は出典を確認してください。");
+    }
     let destination = contest.join(format!("submit/{solver}.rs"));
     create_parent(&destination)?;
     fs::write(&destination, &expanded)?;
@@ -2379,6 +2506,33 @@ mod tests {
     }
 
     #[test]
+    fn offline_example_selection_keeps_the_original_flag_and_rejects_unbundled_problems() {
+        for (args, expected) in [
+            (["--example", "practice"], "intro-heuristics"),
+            (["practice", "--example=ahc071"], "ahc071"),
+            (["practice", "--example=ahc073"], "ahc073"),
+        ] {
+            let cli = Cli::try_parse_from(["ahc", "new", args[0], args[1], "--lite"]).unwrap();
+            let Commands::New {
+                example,
+                contest_id,
+                lite,
+                ..
+            } = cli.command
+            else {
+                unreachable!()
+            };
+            assert_eq!(contest_id, "practice");
+            assert_eq!(example.as_deref(), Some(expected));
+            assert!(lite);
+        }
+        assert!(Cli::try_parse_from(["ahc", "new", "p", "--example=unknown"]).is_err());
+        assert!(
+            Cli::try_parse_from(["ahc", "new", "p", "--example=ahc073", "--tools-url=x"]).is_err()
+        );
+    }
+
+    #[test]
     fn failed_example_install_leaves_no_workspace_and_can_be_retried() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -2391,10 +2545,10 @@ mod tests {
         let tools = directory.join("contests/intro-heuristics/tools");
         fs::create_dir_all(tools.join("src")).unwrap();
         fs::write(tools.join("Cargo.toml"), [0xff]).unwrap();
-        assert!(new_example(&directory, "practice").is_err());
+        assert!(new_example(&directory, "practice", "intro-heuristics", false).is_err());
         assert!(!directory.join("contests/practice").exists());
         fs::write(tools.join("Cargo.toml"), "[workspace]\n").unwrap();
-        new_example(&directory, "practice").unwrap();
+        new_example(&directory, "practice", "intro-heuristics", false).unwrap();
         assert!(directory.join("contests/practice/src/bin/a.rs").is_file());
         fs::remove_dir_all(directory).unwrap();
     }
@@ -2408,7 +2562,7 @@ mod tests {
             .unwrap();
         let directory =
             env::temp_dir().join(format!("ahc-single-file-test-{}", std::process::id()));
-        create_contest_scaffold(root, "intro-test", &directory).unwrap();
+        create_contest_scaffold(root, "intro-test", &directory, false).unwrap();
         let source = fs::read_to_string(directory.join("src/bin/a.rs")).unwrap();
         assert!(!source.contains("include!("));
         assert!(source.contains("proconio::input"));
@@ -2436,10 +2590,53 @@ mod tests {
         )
         .unwrap();
         let before = tree_fingerprint(&directory).unwrap();
-        assert!(create_contest_scaffold(root, "intro-test", &directory).is_err());
+        assert!(create_contest_scaffold(root, "intro-test", &directory, false).is_err());
         add_solver(root, &directory, SolverTemplate::Beam).unwrap();
         assert_eq!(tree_fingerprint(&directory).unwrap(), before);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn lite_beam_preserves_the_source_and_rejects_ambiguous_edits() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let dir = env::temp_dir().join(format!("ahc-lite-test-{}", std::process::id()));
+        create_contest_scaffold(root, "intro-test", &dir, true).unwrap();
+        let bin = dir.join("src/bin");
+        let src = bin.join("a.rs");
+        let original = fs::read_to_string(&src).unwrap();
+        assert_eq!(
+            original,
+            fs::read_to_string(dir.join("samples/lite.rs")).unwrap()
+        );
+        assert!(!original.contains("ConstructiveState"));
+        let edited = original.replace("let answer = greedy(", "let mut route =\n        greedy(");
+        fs::write(&src, &edited).unwrap();
+        for (name, edge) in [("beam", false), ("edge", true)] {
+            copy_lite_beam(&dir, "a", 13, edge, None).unwrap();
+            let new_path = bin.join(format!("{name}.rs"));
+            let contents = fs::read_to_string(&new_path).unwrap();
+            assert!(contents.contains(&format!("let mut route =\n        search_{name}(")));
+            assert!(contents.contains("const WIDTH: usize = 13;"));
+            assert!(!contents.contains("include!("));
+            assert!(copy_lite_beam(&dir, "a", 20, edge, None).is_err());
+            assert_eq!(fs::read_to_string(new_path).unwrap(), contents);
+        }
+        assert_eq!(fs::read_to_string(&src).unwrap(), edited);
+        for invalid in ["../a", "", "a.rs"] {
+            assert!(copy_lite_beam(&dir, "a", 3, false, Some(invalid)).is_err());
+        }
+        assert!(copy_lite_beam(&dir, "a", 0, false, Some("bad")).is_err());
+        fs::write(&src, edited.replace("fn undo(", "fn ignored(")).unwrap();
+        assert!(copy_lite_beam(&dir, "a", 3, true, Some("bad")).is_err());
+        copy_lite_beam(&dir, "a", 3, false, Some("other")).unwrap();
+        fs::write(&src, format!("{edited}\nlet x = greedy();")).unwrap();
+        assert!(copy_lite_beam(&dir, "a", 3, false, Some("bad")).is_err());
+        assert!(!bin.join("bad.rs").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

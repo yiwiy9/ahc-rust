@@ -1,6 +1,6 @@
 # 当日の手順
 
-新規生成は **ConstructiveStateの貪欲法が入ったa.rs一枚**。日常操作は `./scripts/...` に統一する。
+**短い貪欲から始める場合**は問題公開後に `./scripts/new.sh ahcNNN --lite`。続きは [lite の手順](lite-rehearsal.md) を参照。通常版の手順を以下に示す。どちらも編集するのは `src/bin/a.rs` 一枚。
 
 ## 開始
 
@@ -11,11 +11,13 @@
 cd contests/ahcNNN
 ```
 
-公式toolsの取得に失敗したら、問題ページのtools.zipを指定する。
+公式ツールを自動取得できなければ、問題ページから公式のツール一式の ZIP のURLをコピーする。フォルダが作られていれば、その中で次を実行する。
 
 ```sh
 ./scripts/tools.sh --url <公式tools.zipのURL>
 ```
+
+フォルダが作られていなければ、問題公開後にリポジトリ直下で `./scripts/new.sh ahcNNN --tools-url 'コピーしたURL'` を実行する。lite の場合は末尾に `--lite` を付ける。
 
 ## 実装
 
@@ -68,5 +70,7 @@ cp -n src/bin/a.rs src/bin/beam.rs
 ```
 
 restoreは現在のsrcを退避してから復元する。exportは `submit/beam.rs` に提出コードを保存し、クリップボードへコピーする。標準出力にデバッグ文字列が混じっていないことを確認し、Webで提出する。
+
+AI支援で事前作成したテンプレートを使う場合は、[公式ルール](https://info.atcoder.jp/entry/short-ahc-llm-rules-ja)に従い開始前の公開と提出コード内の[テンプレートURL](https://github.com/yiwiy9/ahc-rust/tree/main/templates)を確認する。`export` はファイルへの書き出しとコピーまでを行う。
 
 ログ・出力・可視化のパスは実行結果に表示する。既存の可視化を開き直すなら `./scripts/vis.sh beam 0`。並列比較は同じ `run-all.sh beam 10 --parallel --threads 4` で行うが、制限時間の確認は単独実行でも行う。

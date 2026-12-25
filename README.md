@@ -8,6 +8,7 @@
 
 VS Codeでは **ahc-rustフォルダ単体** を開きます。コンテスト中に編集するのは `contests/<ID>/src/bin/a.rs`。入出力・State・探索関数を一枚にまとめています。探索部分も自由に変更できます。
 
+- [lite で予行演習する（解法の説明なし）](docs/lite-rehearsal.md) を開くと、貪欲の実装、採点、ビーム移行、提出用URLの確認まで順に試せます。本番は問題公開後に `./scripts/new.sh ahcNNN --lite` で始めます。
 - [当日の手順](docs/contest-day.md): コマンドと実装の順番
 - [初回ガイド](docs/first-contest-guide.md): 動く例から問題固有コードへの置き換え
 - [探索ガイド](docs/strategy-guide.md): ビーム・乱択・焼きなましの選び方
@@ -41,7 +42,18 @@ cd contests/ahcNNN
 
 保存は同期実行です。成功表示を確認してから次の案へ進みます。単なるrunではソースの版は保存されません。一覧・比較・復元は `list.sh`・`compare.sh <左ID> <右ID>`・`restore.sh <ID>`。復元前のソースは自動退避します。
 
-## 貪欲から別の探索へ
+## --lite で始めた場合
+
+固定手数の貪欲用。まず `choices` で候補と評価の増分を作り、`apply` で1手を反映します。入出力・手順の表現は自由です。元の貪欲を残して、比較用の bin を作れます。
+
+```sh
+./scripts/beam.sh a 100          # src/bin/beam.rs
+./scripts/beam.sh a 100 --edge   # src/bin/edge.rs、要 undo
+```
+
+`./scripts/export.sh beam` で提出コードに含まれる[テンプレートのURL](https://github.com/yiwiy9/ahc-rust/tree/main/templates)を確認できます。自動でGitHubへの公開やAtCoderへの提出は行いません。
+
+## ConstructiveState の貪欲から別の探索へ
 
 ```sh
 cp -n src/bin/a.rs src/bin/beam.rs
@@ -54,9 +66,30 @@ Cargoが `src/bin/<名前>.rs` を自動認識します。登録コマンドは�
 
 `samples/` は自分の実装に貼る追加部分、`samples/complete/` はintroの入出力とStateも含む動く完成例です。貪欲の自作Stateを維持したいときは、追加部分だけを使います。焼きなましの近傍は問題ごとに書き換えます。
 
-## 動く環境をそのまま復習する
+## 過去問で貪欲からビームまで試す
 
-通信せずに、生成から採点まで試せるintro用の練習環境も作れます。
+同梱の公式ツールを新しいフォルダに用意します。過去の提出コードは変更しません。
+
+| 目的 | AHC071 | AHC073 |
+| --- | --- | --- |
+| [解答例なしで練習](docs/lite-rehearsal.md) | `./scripts/new.sh rehearsal071 --example=ahc071 --lite` | `./scripts/new.sh rehearsal073 --example=ahc073 --lite` |
+| サンプルを読む | [ahc071.rs](examples/lite/ahc071.rs) | [ahc073.rs](examples/lite/ahc073.rs) |
+| サンプルを動かす | `./scripts/new.sh practice071 --example=ahc071` | `./scripts/new.sh practice073 --example=ahc073` |
+
+たとえば AHC073 のサンプルを使う場合は、次のように比較します。
+
+```sh
+./scripts/new.sh practice073 --example=ahc073
+cd contests/practice073
+./scripts/save.sh a greedy 10
+./scripts/beam.sh a 100
+./scripts/save.sh beam beam100 10
+./scripts/compare.sh greedy beam100
+```
+
+両方の問題の[試した順番と実測値](docs/lite.md)もあります。
+
+従来の intro-heuristics の完成例も使えます。
 
 ```sh
 ./scripts/new.sh intro-practice --example
@@ -64,7 +97,7 @@ cd contests/intro-practice
 ./scripts/run-one.sh a 0
 ```
 
-この例では既存のintro公式toolsをコピーします。既存の `contests/intro-heuristics` の解法は変更しません。
+いずれの例も公式ツールは同梱のソースを使います。Cargo の依存がキャッシュ済みならオフラインで実行できます。
 
 ## 過去コードと共通lib
 
