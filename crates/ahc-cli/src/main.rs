@@ -458,7 +458,7 @@ fn main() -> Result<()> {
             let contest = resolve_contest(&root, cli.contest.as_deref())?;
             let config = load_contest_config(&contest)?;
             let result = run_case(&contest, &config, &solver, seed, debug, !no_vis, !no_build)?;
-            print_case_result(&result);
+            print_case_result(&contest, &result);
             Ok(())
         }
         Commands::Bench {
@@ -949,7 +949,8 @@ fn copy_beam(
     })?;
     writeln!(file, "{source}\n{snippet}")?;
     println!("Created: src/bin/{name}.rs (width={width})");
-    println!("Next: ./scripts/debug.sh {name} 0");
+    let next = if edge { "debug" } else { "run-one" };
+    println!("Next: ./scripts/{next}.sh {name} 0");
     Ok(())
 }
 
@@ -1950,14 +1951,26 @@ fn append_event<T: Serialize>(contest: &Path, event_type: &str, payload: &T) -> 
     Ok(())
 }
 
-fn print_case_result(result: &CaseResult) {
+fn print_case_result(contest: &Path, result: &CaseResult) {
+    let input_path = format!("tools/in/{:04}.txt", result.seed);
     println!("seed={:04}", result.seed);
     println!("score={}", result.score);
     println!("time={}ms", result.elapsed_milliseconds);
+    println!("input={input_path}");
     println!("output={}", result.output_path);
     println!("log={}", result.log_path);
     if let Some(path) = &result.visualization_path {
         println!("visualization={path}");
+    }
+    if cfg!(target_os = "macos") {
+        // Keep both commands pasteable even when launched from the workspace root.
+        let cwd = env::current_dir().unwrap_or_default();
+        let base = contest.strip_prefix(&cwd).unwrap_or(contest);
+        println!("Web版に貼る場合は必要な行だけ実行（上がInput、下がOutput）");
+        for path in [&input_path, &result.output_path] {
+            let quoted = base.join(path).to_string_lossy().replace('\'', "'\\''");
+            println!("pbcopy < '{quoted}'");
+        }
     }
 }
 
@@ -2190,6 +2203,34 @@ fn restore_snapshot(contest: &Path, id: usize) -> Result<()> {
     Ok(())
 }
 
+// Match by seed even when a parallel runner returns cases in a different order.
+fn seed_improvements(
+    before: &[CaseResult],
+    after: &[CaseResult],
+    direction: ScoreDirection,
+) -> Vec<(usize, i128)> {
+    let scores: BTreeMap<_, _> = before
+        .iter()
+        .filter(|case| case.error_message.is_empty())
+        .map(|case| (case.seed, case.score))
+        .collect();
+    let mut changes: Vec<_> = after
+        .iter()
+        .filter(|case| case.error_message.is_empty())
+        .filter_map(|case| {
+            let old = *scores.get(&case.seed)?;
+            let delta = i128::from(case.score) - i128::from(old);
+            let gain = match direction {
+                ScoreDirection::Maximize => delta,
+                ScoreDirection::Minimize => -delta,
+            };
+            Some((case.seed, gain))
+        })
+        .collect();
+    changes.sort_unstable_by_key(|&(seed, gain)| (std::cmp::Reverse(gain), seed));
+    changes
+}
+
 fn compare_snapshots(contest: &Path, left: &str, right: &str) -> Result<()> {
     let entries = read_snapshot_entries(contest)?;
     let left = find_snapshot(&entries, left)?;
@@ -2219,6 +2260,24 @@ fn compare_snapshots(contest: &Path, left: &str, right: &str) -> Result<()> {
     println!("improvement={improvement:+.2}");
     if let Some(ratio) = ratio {
         println!("ratio={ratio:.5} ({:+.2}%)", (ratio - 1.0) * 100.0);
+    }
+    let changes = seed_improvements(
+        &left.summary.case_results,
+        &right.summary.case_results,
+        direction,
+    );
+    let better = changes.iter().filter(|(_, d)| *d > 0).count();
+    let worse = changes.iter().filter(|(_, d)| *d < 0).count();
+    let same = changes.len() - better - worse;
+    println!(
+        "共通の入力 {} 件　改善 {better} / 同点 {same} / 悪化 {worse}",
+        changes.len()
+    );
+    if let Some(&(seed, gain)) = changes.first().filter(|(_, d)| *d > 0) {
+        println!("最大改善 seed={seed:04} improvement={gain:+}");
+    }
+    if let Some(&(seed, gain)) = changes.last().filter(|(_, d)| *d < 0) {
+        println!("最大悪化 seed={seed:04} improvement={gain:+}");
     }
     Ok(())
 }
@@ -2550,6 +2609,33 @@ fn now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compare_pairs_valid_seeds_and_ranks_improvements_in_both_directions() {
+        let case = |seed, score| CaseResult {
+            seed,
+            score,
+            elapsed_milliseconds: 0,
+            output_path: String::new(),
+            log_path: String::new(),
+            visualization_path: None,
+            relative_score: None,
+            error_message: String::new(),
+        };
+        let mut invalid = case(4, 100);
+        invalid.error_message = "invalid output".to_owned();
+        let left = [case(0, 4), case(1, 9), case(2, 0), case(4, 1)];
+        let right = [case(2, 0), case(0, 8), case(3, 10), invalid, case(1, 6)];
+        assert_eq!(
+            seed_improvements(&left, &right, ScoreDirection::Maximize),
+            vec![(0, 4), (2, 0), (1, -3)]
+        );
+        assert_eq!(
+            seed_improvements(&left, &right, ScoreDirection::Minimize),
+            vec![(1, 3), (2, 0), (0, -4)]
+        );
+        assert!(seed_improvements(&left, &[], ScoreDirection::Maximize).is_empty());
+    }
 
     #[test]
     fn missing_visualization_guides_to_the_matching_public_script() {

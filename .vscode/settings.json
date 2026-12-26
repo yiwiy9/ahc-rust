@@ -21,6 +21,7 @@
   "rust-analyzer.check.command": "check",
   "rust-analyzer.linkedProjects": [
     "./Cargo.toml",
+    "./contests/ahc021/Cargo.toml",
     "./contests/ahc070/Cargo.toml",
     "./contests/ahc071/Cargo.toml",
     "./contests/ahc073/Cargo.toml",

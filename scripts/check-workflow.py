@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise public scripts against a generated single-file intro workspace."""
 import json
+import shlex
 import subprocess
+import sys
 
 from verification import example_workspace
 
@@ -20,8 +22,13 @@ def main():
     assert b'// handwritten contest change' in beam.read_bytes()
     assert b'let state = search_beam(' in beam.read_bytes()
     run('./scripts/build.sh', 'beam_practice')
-    run('./scripts/run-one.sh', 'beam_practice', '0')
-    run('./scripts/debug.sh', 'beam_practice', '0')
+    for script, profile in [('run-one', 'release'), ('debug', 'debug')]:
+        report = run(f'./scripts/{script}.sh', 'beam_practice', '0', stdout=subprocess.PIPE, text=True)
+        paths = ['tools/in/0000.txt', f'out/beam_practice/{profile}/0000.txt']
+        assert f'input={paths[0]}' in report.stdout and f'output={paths[1]}' in report.stdout
+        if sys.platform == 'darwin':
+            copies = [shlex.split(line) for line in report.stdout.splitlines() if line.startswith('pbcopy ')]
+            assert copies == [['pbcopy', '<', path] for path in paths]
     run('./scripts/run-all.sh', 'beam_practice', '2')
     result = json.loads((contest / 'results/latest.json').read_text())
     assert result['solver'] == 'beam_practice' and result['accepted_cases'] == result['cases'] == 2
@@ -72,6 +79,20 @@ def main():
     run('./scripts/restore.sh', '1')
     assert source.read_bytes() == original
     run('./scripts/run-one.sh', 'beam_practice', '0')
+
+    # Change one decision rule in the starter, compare snapshots, then reuse it at width 1.
+    run('./scripts/save.sh', 'a', 'first', '2')
+    changed = original.replace(b'const REVERSE_TIES: bool = false;', b'const REVERSE_TIES: bool = true;')
+    assert changed != original
+    source.write_bytes(changed)
+    run('./scripts/save.sh', 'a', 'greedy', '2')
+    comparison = run('./scripts/compare.sh', 'first', 'greedy', stdout=subprocess.PIPE, text=True)
+    assert '共通の入力 2 件' in comparison.stdout and 'improvement=' in comparison.stdout
+    run('./scripts/beam.sh', 'a', '1')
+    assert b'const REVERSE_TIES: bool = true;' in (contest / 'src/bin/beam.rs').read_bytes()
+    run('./scripts/run-one.sh', 'beam', '0')
+    assert (contest / 'out/a/release/0000.txt').read_bytes() == (contest / 'out/beam/release/0000.txt').read_bytes()
+    assert source.read_bytes() == changed
 
     (contest / 'src/bin/panic_check.rs').write_text('fn main() { panic!("workflow panic check"); }\n')
     assert run('./scripts/debug.sh', 'panic_check', '0', check=False).returncode != 0

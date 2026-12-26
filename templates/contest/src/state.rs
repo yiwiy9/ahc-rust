@@ -3,7 +3,7 @@ use crate::problem::*;
 
 // 【変更2　1手と状態】貪欲のループで「今回どれを選ぶ？」の答えが Action。
 // 1手は出力の1行でも、まとめて決める複数の操作でもよい。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     pub contest: usize,
 }
@@ -18,6 +18,8 @@ pub struct State {
 }
 
 impl State {
+    // 自作の補助関数はこの impl に足す。参照だけなら &self、更新するなら &mut self。
+    // 下の impl ConstructiveState for State から self.関数名(...) で呼べる。
     pub fn new(_input: &Input) -> Self {
         Self {
             output: Output {
