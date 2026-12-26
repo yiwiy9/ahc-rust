@@ -2,19 +2,10 @@
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-mod problem {
-    include!("fragments/problem.rs");
-}
-mod framework {
-    pub mod constructive {
-        include!("framework/constructive.rs");
-    }
-    pub mod random_search {
-        include!("framework/random_search.rs");
-    }
-}
-mod constructive_state {
-    include!("fragments/constructive_state.rs");
+// Exercise the exact single-file solver produced by new, including the optional checks.
+include!("fragments/greedy.rs");
+mod random_search {
+    include!("framework/random_search.rs");
 }
 mod direct {
     pub mod engine {
@@ -32,7 +23,7 @@ mod rebuild {
         include!("fragments/local_search_rebuild.rs");
     }
 }
-use framework::constructive::{solve_greedy, ConstructiveState};
+use framework::constructive::ConstructiveState;
 
 fn input() -> problem::Input {
     let mut satisfaction = vec![vec![0; 26]; 3];
@@ -65,11 +56,11 @@ fn greedy_score_matches_hand_calculation_and_all_previews() {
     }
     let greedy = solve_greedy(&input, constructive_state::State::new(&input)).into_output();
     assert_eq!(greedy.schedule, vec![0, 1, 2]);
-    assert_eq!(problem::calculate_value(&input, &greedy), 154);
-    assert_eq!(problem::calculate_score(&input, &greedy), 1_000_154);
-    assert!(problem::validate_output(&input, &greedy).is_ok());
-    assert!(problem::validate_output(&input, &problem::Output { schedule: vec![0] }).is_err());
-    assert!(problem::validate_output(
+    assert_eq!(checks::calculate_value(&input, &greedy), 154);
+    assert_eq!(checks::calculate_score(&input, &greedy), 1_000_154);
+    assert!(checks::validate_output(&input, &greedy).is_ok());
+    assert!(checks::validate_output(&input, &problem::Output { schedule: vec![0] }).is_err());
+    assert!(checks::validate_output(
         &input,
         &problem::Output {
             schedule: vec![26; 3]
@@ -84,7 +75,7 @@ fn randomized_greedy_is_reproducible_and_keeps_the_greedy_baseline() {
     let initial = constructive_state::State::new(&input);
     let greedy = solve_greedy(&input, initial.clone()).into_output();
     let run = || {
-        framework::random_search::solve_randomized_greedy(
+        random_search::solve_randomized_greedy(
             &input,
             &initial,
             20,
@@ -95,7 +86,7 @@ fn randomized_greedy_is_reproducible_and_keeps_the_greedy_baseline() {
     };
     let output = run();
     assert_eq!(run(), output);
-    assert!(problem::calculate_value(&input, &output) >= problem::calculate_value(&input, &greedy));
+    assert!(checks::calculate_value(&input, &output) >= checks::calculate_value(&input, &greedy));
 }
 
 #[test]

@@ -1,4 +1,5 @@
 // ビームの設定。重複排除は任意。元の貪欲は変更しなくてよい。
+#[allow(dead_code)]
 mod beam_config {
     #[allow(unused_imports)]
     use super::zobrist;
@@ -9,9 +10,9 @@ mod beam_config {
     pub const MAX_PER_HASH: usize = 1; // 同じ深さ・同じキーで残す上限
 
     // DEDUP を true にするとき、None を自分の State に合わせて置き換える。
-    // 配列の例 (samples/lite.rs)    Some(|s| zobrist::hash(s))
-    // 一部だけを対象にする例         Some(|s| zobrist::hash(&s[..3]))
-    // apply で差分更新する例        Some(|s| s.hash)
+    // 通常版の例     Some(|s| zobrist::hash(&s.last_held[..3]))
+    // 配列が State の例     Some(|s| zobrist::hash(&s[..3]))
+    // 差分更新する例     Some(|s| s.hash)
     pub const STATE_HASH: Option<fn(&State) -> u64> = None;
 
     // 設定漏れはコンパイル時に検出する。

@@ -1,11 +1,18 @@
-// このファイル全体を、複製したa.rsの末尾へ貼る。
-// mainの探索1行を次へ変更する:
-// let state = beam::solve_beam(&input, State::new(&input), 100);
-// 同じConstructiveStateを使うので、入出力やStateをコピーし直す必要はない。
-mod beam {
-    #[allow(dead_code)]
-    pub mod zobrist {
-        include!("../framework/zobrist.rs");
+// ./scripts/beam.sh がこの部分を追加して、solve_greedy を search_beam に替える。
+include!("beam_config.rs");
+
+#[allow(dead_code)]
+fn search_beam(input: &problem::Input, state: State) -> State {
+    use beam_config::{MAX_PER_HASH, WIDTH};
+    if let Some(hash) = beam_config::ACTIVE_HASH {
+        beam::solve_beam_by_key(input, state, WIDTH, MAX_PER_HASH, hash)
+    } else {
+        beam::solve_beam(input, state, WIDTH)
     }
+}
+
+mod beam {
+    #[allow(unused_imports)]
+    pub(crate) use crate::zobrist;
     include!("../framework/beam.rs");
 }

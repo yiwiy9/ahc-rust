@@ -1,49 +1,41 @@
 # __CONTEST_ID__
 
-**編集するのは `src/bin/a.rs` 一枚です。** buildやrunで上書きしません。
+**[初見の問題を State で解く手順](../../docs/contest-day.md)** に沿って、`src/bin/a.rs` だけを編集します。`./scripts/build.sh a` が済んだら手順2から始めます。ビルドや実行でコードを上書きしません。
 
-`--lite` で作ったら、[初見の問題を解く手順](../../docs/lite-rehearsal.md) を開きます。`./scripts/build.sh a` が済んでいれば手順2から進めます。変更1で `Input`・`Output` と `main` の読み書きを決め、変更2で `solve` に貪欲を書きます。ビームを試したくなったら `samples/lite.rs` と手順5を参照してください。
+解答例を指定して始めたときは [同梱サンプルの手順](../../docs/first-contest-guide.md)、`--lite` を選んだときは [lite の手順](../../docs/lite-rehearsal.md) を使います。
 
-通常版は「変更1〜6」が目印です。解答例を指定して作った場合は [同梱サンプルの手順](../../docs/lite.md) を参照してください。
+| 目印 | 決めること |
+| --- | --- |
+| 変更1 | `Input`、`Output` と読み書き |
+| 変更2 | 1回の判断を `Action`、次に持ち越す情報を `State` にする。初期化、終了、答えの取り出しを決める |
+| 変更3 | `legal_actions` で候補を出す |
+| 変更4 | `advance` で採用した手を反映し、答えを記録する |
+| 変更5 | `evaluated_value` で今の状態全体を評価する。大きいほど優先 |
 
-採点設定は必要に応じて `ahc.toml` を変更します。公式得点が小さいほどよい場合の `score_direction` は `minimize`。これは探索内の評価値の符号とは別の設定です。
+公式得点が小さいほどよい場合だけ `ahc.toml` の `score_direction` を `"minimize"` にします。これはローカル採点結果を比較する向きです。
 
-## いつもの操作
+## 1ケース確認し、貪欲を保存する
 
 ```sh
 ./scripts/run-one.sh a 0
-./scripts/debug.sh a 0
-./scripts/run-all.sh a 10
-./scripts/save.sh a greedy-v1 10
-./scripts/export.sh a
+./scripts/save.sh a greedy 10
 ```
 
-bin名→seed / 件数の順。run時にビルドするため、事前のbuildは不要です。`./scripts/build.sh a` はビルドだけしたいときに使います。
+`0` は seed、`10` は件数です。`save` の成功表示を待って次へ進みます。調査には `./scripts/debug.sh a 0`、可視化を開き直すには `./scripts/vis.sh a 0` を使えます。
 
-`save` は採点と保存が終わるまで待ちます。成功表示後に次の案へ進みます。`run-one` / `run-all` だけではソースの版は保存しません。`export` は現在のファイルから提出コードを作り、クリップボードにもコピーします。
-
-## 通常版で別案を試す
-
-以下の追加サンプルは通常版に含まれます。`--lite` で作った場合は「保存・可視化」へ進みます。
+## ビームを試す
 
 ```sh
-cp -n src/bin/a.rs src/bin/beam.rs
-# samples/beam.rsを末尾へ貼り、mainをコメントどおり変更
-./scripts/run-all.sh beam 10
+./scripts/beam.sh a 30
+./scripts/run-one.sh beam 0
+./scripts/save.sh beam beam30 10
+./scripts/compare.sh greedy beam30
 ```
 
-手で複製してもCargoが認識するので登録不要です。自作の入出力・Stateは引き継ぎます。[サンプルの使い方](samples/README.md) に乱択・ビーム・焼きなましの手順があります。`samples/complete/` にはintroで動く完成例もあります。
+`a.rs` を残したまま `src/bin/beam.rs` ができます。新しい1枚の `mod beam_config` で幅や重複排除を調整できます。検算・差分ビーム・乱択・焼きなましは[サンプルの使い方](samples/README.md)を参照してください。
 
-## 保存・可視化
+## 提出する
 
-```sh
-./scripts/list.sh
-./scripts/compare.sh 1 2
-./scripts/restore.sh 1
-./scripts/vis.sh a 0
-./scripts/web.sh
-```
+現在の貪欲なら `./scripts/export.sh a`、ビームなら `./scripts/export.sh beam` を実行します。以前の版を使うなら、先に `./scripts/list.sh` と `./scripts/restore.sh 保存ID` で `src` 全体を復元します。復元前のソースは自動退避します。
 
-復元前のソースは自動退避します。可視化・ログのパスは実行結果にも表示します。並列比較は `./scripts/run-all.sh a 10 --parallel --threads 4`（pahcerの事前準備が必要）。
-
-詳しくは[当日手順](../../docs/contest-day.md)、[初回ガイド](../../docs/first-contest-guide.md)、[探索ガイド](../../docs/strategy-guide.md)。
+`submit/` への書き出しとクリップボードへのコピー後、Web の提出画面でコードと冒頭の URL を確認して送信します。

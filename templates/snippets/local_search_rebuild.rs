@@ -3,6 +3,12 @@
 // 貪欲で作ったoutputの後、print_answerの前に次を追加:
 // let output = local_search_rebuild::improve(&input, output, started_at);
 // この例はintro用の近傍。別の問題ではstateの表現・近傍・評価を変更する。
+// intro の評価と制約。自分の問題で使う関数に置き換える。
+#[allow(dead_code)]
+mod checks {
+    include!("../contest/src/checks.rs");
+}
+
 #[allow(dead_code)]
 mod local_search_rebuild {
     pub mod engine {

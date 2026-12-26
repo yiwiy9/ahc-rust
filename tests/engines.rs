@@ -554,3 +554,64 @@ fn keyed_engines_match_reference_with_ties_repeated_keys_and_pruning() {
     }
     assert!(changed, "the fixture must actually exercise pruning");
 }
+
+// The shorter branch must never be expanded again. The longer one can still win.
+#[derive(Clone, PartialEq, Debug)]
+struct Uneven(Vec<u8>);
+
+impl framework::constructive::ConstructiveState for Uneven {
+    type Input = (i64, i64);
+    type Action = u8;
+
+    fn is_complete(&self, _: &Self::Input) -> bool {
+        self.0 == [0] || self.0.len() == 2
+    }
+    fn legal_actions(&self, input: &Self::Input) -> Vec<u8> {
+        assert!(!self.is_complete(input));
+        if self.0.is_empty() {
+            vec![0, 1]
+        } else {
+            vec![2]
+        }
+    }
+    fn advance(&mut self, input: &Self::Input, action: &u8) {
+        assert!(!self.is_complete(input));
+        self.0.push(*action);
+    }
+    fn evaluated_value(&self, &(early, late): &Self::Input) -> i64 {
+        match self.0.as_slice() {
+            [0] => early,
+            [1, 2] => late,
+            _ => 10,
+        }
+    }
+}
+
+#[test]
+fn completed_paths_keep_their_scores_and_need_no_padding() {
+    use framework::{beam::solve_beam_by_key, beam_fast::solve_beam_fast_by_key};
+    for (input, width, path) in [
+        ((11, 12), 2, vec![1, 2]), // first in the beam finishes early
+        ((9, 8), 2, vec![0]),      // a later entry finishes early and wins
+        ((9, 9), 2, vec![0]),      // tie goes to the earlier completion
+        ((11, 12), 1, vec![0]),    // width one still follows greedy
+        ((9, 8), 1, vec![1, 2]),   // discarded paths cannot come back
+    ] {
+        for start in [Uneven(vec![]), Uneven(vec![0])] {
+            let expected = if start.0.is_empty() {
+                Uneven(path.clone())
+            } else {
+                start.clone()
+            };
+            let key = |s: &Uneven| s.0[0];
+            assert_eq!(
+                solve_beam_by_key(&input, start.clone(), width, 1, key),
+                expected
+            );
+            assert_eq!(
+                solve_beam_fast_by_key(&input, start, width, 1, key),
+                expected
+            );
+        }
+    }
+}

@@ -1,5 +1,5 @@
 use crate::framework::constructive::{
-    evaluate_action, select_beam, ConstructiveState, ScoredAction,
+    evaluate_action, select_beam, take_finished, ConstructiveState, ScoredAction,
 };
 
 #[derive(Debug)]
@@ -39,10 +39,25 @@ pub fn solve_beam_fast_by_key<S: ConstructiveState, K: Eq + std::hash::Hash>(
         history_id: 0,
     }];
 
-    while !beam[0].state.is_complete(input) {
+    let mut best = None;
+    loop {
+        take_finished(
+            &mut beam,
+            &mut best,
+            |s| s.state.is_complete(input),
+            |s| s.state.evaluated_value(input),
+        );
+        if beam.is_empty() {
+            break;
+        }
         let mut candidates = Vec::with_capacity(beam.len() * 8);
         for (parent, candidate) in beam.iter().enumerate() {
-            for action in candidate.state.legal_actions(input) {
+            let actions = candidate.state.legal_actions(input);
+            assert!(
+                !actions.is_empty(),
+                "a non-complete state must have a legal action"
+            );
+            for action in actions {
                 let value = evaluate_action(input, &candidate.state, &action);
                 candidates.push(ScoredAction {
                     parent,
@@ -52,7 +67,6 @@ pub fn solve_beam_fast_by_key<S: ConstructiveState, K: Eq + std::hash::Hash>(
                 });
             }
         }
-        assert!(!candidates.is_empty(), "beam search has no candidate");
         let mut next_beam = Vec::with_capacity(beam_width.min(candidates.len()));
         let selected = select_beam(&mut candidates, beam_width, max_per_key, |candidate| {
             let parent = &beam[candidate.parent];
@@ -77,7 +91,7 @@ pub fn solve_beam_fast_by_key<S: ConstructiveState, K: Eq + std::hash::Hash>(
         beam = next_beam;
     }
 
-    let best = beam.into_iter().next().unwrap();
+    let best = best.unwrap();
     let mut reversed = Vec::new();
     let mut cursor = best.history_id;
     while let Some(parent) = history[cursor].parent {

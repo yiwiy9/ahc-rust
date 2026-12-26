@@ -38,7 +38,7 @@ enum Commands {
         contest_id: String,
         #[arg(long)]
         tools_url: Option<String>,
-        /// Use bundled tools and a sample solver. Add --lite to solve a past AHC yourself.
+        /// Use bundled tools and a State sample solver. Add --lite to solve a past AHC yourself.
         #[arg(long, conflicts_with = "tools_url", num_args = 0..=1, require_equals = true,
               default_missing_value = "intro-heuristics", value_parser = ["intro-heuristics", "ahc071", "ahc073"])]
         example: Option<String>,
@@ -46,7 +46,7 @@ enum Commands {
         #[arg(long)]
         lite: bool,
     },
-    /// Copy a lite greedy solver to a new self-contained beam solver.
+    /// Copy a State or lite greedy solver to a new self-contained beam solver.
     Beam {
         #[arg(default_value = "a")]
         solver: String,
@@ -425,7 +425,7 @@ fn main() -> Result<()> {
             out,
         } => {
             let contest = resolve_contest(&root, cli.contest.as_deref())?;
-            copy_lite_beam(&contest, &solver, width, edge, out.as_deref())
+            copy_beam(&contest, &solver, width, edge, out.as_deref())
         }
         Commands::Tools { url } => {
             let contest = resolve_contest(&root, cli.contest.as_deref())?;
@@ -784,7 +784,7 @@ fn new_contest(root: &Path, contest_id: &str, tools_url: Option<&str>, lite: boo
     println!("Official tools installed from {url}");
 
     println!("Created: {}", destination.display());
-    println!("Next: cd contests/{contest_id} && ./scripts/doctor.sh");
+    println!("Next: cd contests/{contest_id} && ./scripts/build.sh a");
     Ok(())
 }
 
@@ -816,9 +816,14 @@ fn create_contest_scaffold(
             render_template(&template.join("src/lite_start.rs"))?,
         ));
     } else {
-        let full = render_template(&template.join("src/bin/a.rs"))?;
-        sources.push(("src/bin/a.rs".to_string(), full.clone()));
-        sources.push(("samples/complete/greedy.rs".to_string(), full));
+        sources.push((
+            "src/bin/a.rs".to_string(),
+            render_template(&template.join("src/bin/a.rs"))?,
+        ));
+        sources.push((
+            "samples/complete/greedy.rs".to_string(),
+            render_template(&root.join("templates/solvers/greedy.rs"))?,
+        ));
         sources.push((
             "samples/edge_beam.rs".to_string(),
             render_template(&root.join("templates/snippets/edge_beam.rs"))?,
@@ -879,8 +884,8 @@ fn create_contest_scaffold(
     result
 }
 
-// Transform only the lite entry point. Never edit the original or overwrite an experiment.
-fn copy_lite_beam(
+// Change only the greedy call. Never edit the original or overwrite an experiment.
+fn copy_beam(
     contest: &Path,
     solver: &str,
     width: usize,
@@ -894,22 +899,44 @@ fn copy_lite_beam(
         bail!("ビーム幅は1以上を指定してください");
     }
     let src = fs::read_to_string(contest.join(format!("src/bin/{solver}.rs")))?;
-    let call = Regex::new(r"(?m)^([ \t]*let[ \t]+(?:mut[ \t]+)?\w+\s*=\s*)greedy\s*\(")?;
-    if !src.contains("// AHC_LITE_V1") || call.find_iter(&src).count() != 1 {
-        bail!(
-            "lite 専用です。冒頭の // AHC_LITE_V1 と let answer = greedy(...); が1つ必要です。\n\
-             自作のループは docs/lite-rehearsal.md の手順5に沿って choices と apply に分けてください。例は samples/lite.rs です。\n\
-             通常版の ConstructiveState なら samples/beam.rs または samples/edge_beam.rs を使えます"
-        );
+    let lite = src.contains("// AHC_LITE_V1");
+    let state = src.contains("// AHC_SINGLE_FILE_TEMPLATE_V1");
+    let (greedy, sample) = match (lite, state, edge) {
+        (true, false, false) => ("greedy", "lite_beam"),
+        (true, false, true) => ("greedy", "lite_edge"),
+        (false, true, false) => ("solve_greedy", "beam"),
+        (false, true, true) => ("solve_greedy", "edge_beam"),
+        _ => bail!("冒頭に // AHC_SINGLE_FILE_TEMPLATE_V1 または // AHC_LITE_V1 が1つ必要です"),
+    };
+    let call = Regex::new(&format!(
+        r"(?m)^([ \t]*let[ \t]+(?:mut[ \t]+)?\w+\s*=\s*){greedy}\s*\("
+    ))?;
+    if call.find_iter(&src).count() != 1 {
+        if lite {
+            bail!("let answer = greedy(...); が1つ必要です。docs/lite-rehearsal.md の手順5と samples/lite.rs を参照してください");
+        }
+        bail!("let state = solve_greedy(...); が1つ必要です。貪欲のファイルを指定し、docs/contest-day.md の手順5を確認してください");
     }
-    if edge && !Regex::new(r"(?m)^[ \t]*fn undo\s*\(")?.is_match(&src) {
-        bail!("差分版には apply を戻す fn undo が必要です。samples/lite.rs を参照してください");
+    if edge {
+        let undo = if lite {
+            r"fn\s+undo"
+        } else {
+            r"pub\s+fn\s+undo"
+        };
+        if !Regex::new(&format!(r"(?m)^[ \t]*{undo}\s*\("))?.is_match(&src) {
+            if lite {
+                bail!("差分版には apply を戻す fn undo が必要です。samples/lite.rs を参照してください");
+            }
+            bail!("差分版には impl State の pub fn undo と PartialEq が必要です。samples/complete/greedy.rs を参照してください");
+        }
     }
     let mode = if edge { "edge" } else { "beam" };
-    let snippet = fs::read_to_string(contest.join(format!("samples/lite_{mode}.rs")))?;
+    let path = format!("samples/{sample}.rs");
+    let snippet = fs::read_to_string(contest.join(&path))
+        .with_context(|| format!("{path} を読み込めません"))?;
     let marker = "const WIDTH: usize = 100;";
     if snippet.matches(marker).count() != 1 {
-        bail!("samples/lite_{mode}.rs のビーム幅を特定できません");
+        bail!("{path} のビーム幅を特定できません。旧版の場合は samples/README.md の手順で追加してください");
     }
     let snippet = snippet.replace(marker, &format!("const WIDTH: usize = {width};"));
     let source = call.replace(&src, format!("${{1}}search_{mode}("));
@@ -982,9 +1009,8 @@ fn new_example(root: &Path, contest_id: &str, problem: &str, lite: bool) -> Resu
         } else {
             // With --lite, keep exactly the same starter as a fresh contest.
             if !lite {
-                let source = root.join(format!("examples/lite/{problem}.rs"));
-                fs::copy(&source, destination.join("src/bin/a.rs"))
-                    .with_context(|| format!("failed to copy {}", source.display()))?;
+                let source = root.join(format!("examples/state/{problem}.rs"));
+                fs::write(destination.join("src/bin/a.rs"), render_template(&source)?)?;
             }
             format!("https://atcoder.jp/contests/{problem}/tasks/{problem}_a")
         };
@@ -1231,7 +1257,13 @@ fn add_solver(_root: &Path, contest: &Path, template: SolverTemplate) -> Result<
             SolverTemplate::LocalSearchDirect => "local_search_direct",
             SolverTemplate::LocalSearchRebuild => "local_search_rebuild",
         };
-        println!("Copy src/bin/a.rs to src/bin/{name}.rs, paste samples/{name}.rs at the end, and update main as shown in the sample.");
+        if name == "beam"
+            && fs::read_to_string(contest.join("samples/beam.rs"))?.contains("fn search_beam(")
+        {
+            println!("Run: ./scripts/beam.sh a 30");
+        } else {
+            println!("Copy src/bin/a.rs to src/bin/{name}.rs, paste samples/{name}.rs at the end, and update main as shown in the sample.");
+        }
         println!("Run: ./scripts/run-one.sh {name} 0");
         println!("No files were changed. See samples/README.md for working complete examples.");
         return Ok(());
@@ -2630,6 +2662,74 @@ mod tests {
     }
 
     #[test]
+    fn state_starter_and_beam_keep_the_guided_single_file_workflow() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let dir = env::temp_dir().join(format!("ahc-state-test-{}", std::process::id()));
+        create_contest_scaffold(root, "intro-test", &dir, false).unwrap();
+        let bin = dir.join("src/bin");
+        let src = bin.join("a.rs");
+        let starter = fs::read_to_string(&src).unwrap();
+        let mut remaining = starter.as_str();
+        for label in [
+            "【変更1",
+            "【変更2",
+            "【変更3",
+            "【変更4",
+            "【変更5",
+            "mod framework",
+        ] {
+            remaining = remaining.split_once(label).unwrap().1;
+        }
+        assert!(!starter.contains("mod checks") && !starter.contains("fn undo("));
+        assert_eq!(starter.matches("fn evaluated_value_after(").count(), 1); // trait default
+        let edited = starter.replace(
+            "let state = solve_greedy(",
+            "let mut state =\n        solve_greedy(",
+        );
+        fs::write(&src, &edited).unwrap();
+        assert!(copy_beam(&dir, "a", 3, true, Some("bad")).is_err());
+        let full = fs::read_to_string(dir.join("samples/complete/greedy.rs")).unwrap();
+        fs::write(bin.join("full.rs"), &full).unwrap();
+        for (solver, name, edge, original) in
+            [("a", "beam", false, &edited), ("full", "edge", true, &full)]
+        {
+            copy_beam(&dir, solver, 13, edge, None).unwrap();
+            let target = bin.join(format!("{name}.rs"));
+            let contents = fs::read_to_string(&target).unwrap();
+            assert!(contents.starts_with(&original.replacen(
+                "solve_greedy(",
+                &format!("search_{name}("),
+                1
+            )));
+            assert!(contents.contains("const WIDTH: usize = 13;"));
+            assert!(contents.contains("const DEDUP: bool = false;"));
+            assert!(!contents.contains("include!("));
+            assert!(copy_beam(&dir, solver, 20, edge, None).is_err());
+            assert_eq!(fs::read_to_string(target).unwrap(), contents);
+            assert_eq!(
+                fs::read_to_string(bin.join(format!("{solver}.rs"))).unwrap(),
+                *original
+            );
+        }
+        copy_beam(&dir, "a", 3, false, Some("other")).unwrap();
+        for ambiguous in [
+            edited.replace("// AHC_SINGLE_FILE_TEMPLATE_V1", ""),
+            edited.replace("=\n        solve_greedy(", "=\n        mine("),
+            format!("{edited}\nlet x = solve_greedy();"),
+            format!("{edited}\n// AHC_LITE_V1"),
+        ] {
+            fs::write(&src, ambiguous).unwrap();
+            assert!(copy_beam(&dir, "a", 3, false, Some("bad")).is_err());
+        }
+        assert!(!bin.join("bad.rs").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn lite_beam_preserves_the_source_and_rejects_ambiguous_edits() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -2649,7 +2749,7 @@ mod tests {
         assert!(!starter.contains("type State") && !starter.contains("type Action"));
         assert!(!starter.contains("include!("));
         assert!(original.contains("fn solve(input: &Input) -> Output"));
-        let error = copy_lite_beam(&dir, "a", 13, false, None).unwrap_err();
+        let error = copy_beam(&dir, "a", 13, false, None).unwrap_err();
         assert!(error.to_string().contains("手順5"));
         assert!(!bin.join("beam.rs").exists());
         assert_eq!(fs::read_to_string(&src).unwrap(), starter);
@@ -2657,25 +2757,25 @@ mod tests {
         let edited = original.replace("let answer = greedy(", "let mut route =\n        greedy(");
         fs::write(&src, &edited).unwrap();
         for (name, edge) in [("beam", false), ("edge", true)] {
-            copy_lite_beam(&dir, "a", 13, edge, None).unwrap();
+            copy_beam(&dir, "a", 13, edge, None).unwrap();
             let new_path = bin.join(format!("{name}.rs"));
             let contents = fs::read_to_string(&new_path).unwrap();
             assert!(contents.contains(&format!("let mut route =\n        search_{name}(")));
             assert!(contents.contains("const WIDTH: usize = 13;"));
             assert!(!contents.contains("include!("));
-            assert!(copy_lite_beam(&dir, "a", 20, edge, None).is_err());
+            assert!(copy_beam(&dir, "a", 20, edge, None).is_err());
             assert_eq!(fs::read_to_string(new_path).unwrap(), contents);
         }
         assert_eq!(fs::read_to_string(&src).unwrap(), edited);
         for invalid in ["../a", "", "a.rs"] {
-            assert!(copy_lite_beam(&dir, "a", 3, false, Some(invalid)).is_err());
+            assert!(copy_beam(&dir, "a", 3, false, Some(invalid)).is_err());
         }
-        assert!(copy_lite_beam(&dir, "a", 0, false, Some("bad")).is_err());
+        assert!(copy_beam(&dir, "a", 0, false, Some("bad")).is_err());
         fs::write(&src, edited.replace("fn undo(", "fn ignored(")).unwrap();
-        assert!(copy_lite_beam(&dir, "a", 3, true, Some("bad")).is_err());
-        copy_lite_beam(&dir, "a", 3, false, Some("other")).unwrap();
+        assert!(copy_beam(&dir, "a", 3, true, Some("bad")).is_err());
+        copy_beam(&dir, "a", 3, false, Some("other")).unwrap();
         fs::write(&src, format!("{edited}\nlet x = greedy();")).unwrap();
-        assert!(copy_lite_beam(&dir, "a", 3, false, Some("bad")).is_err());
+        assert!(copy_beam(&dir, "a", 3, false, Some("bad")).is_err());
         assert!(!bin.join("bad.rs").exists());
         fs::remove_dir_all(dir).unwrap();
     }

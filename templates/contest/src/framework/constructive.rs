@@ -42,6 +42,48 @@ pub(crate) fn evaluate_action<S: ConstructiveState>(
     value
 }
 
+/// 各手で、進めた後の評価値が最大になる合法手を選ぶ。
+/// evaluated_value_afterを実装すれば、候補の評価でStateをコピーしない。
+pub fn solve_greedy<S: ConstructiveState>(input: &S::Input, mut state: S) -> S {
+    while !state.is_complete(input) {
+        let mut best = None;
+        for action in state.legal_actions(input) {
+            let value = evaluate_action(input, &state, &action);
+            if best
+                .as_ref()
+                .is_none_or(|(best_value, _)| value > *best_value)
+            {
+                best = Some((value, action));
+            }
+        }
+        let (_, action) = best.expect("a non-complete state must have a legal action");
+        state.advance(input, &action);
+        #[cfg(debug_assertions)]
+        state.debug_validate(input);
+    }
+    state
+}
+
+/// 採用済みの完成解は最良の1件を別に保管する。次の層では未完成の状態だけを展開する。
+/// 各層は評価順なので、最初の完成解がその層で最良。同点なら先に完成した方を残す。
+pub(crate) fn take_finished<T>(
+    beam: &mut Vec<T>,
+    best: &mut Option<T>,
+    complete: impl Fn(&T) -> bool,
+    value: impl Fn(&T) -> i64,
+) {
+    if let Some(i) = beam.iter().position(&complete) {
+        let finished = beam.remove(i);
+        if best
+            .as_ref()
+            .is_none_or(|old| value(&finished) > value(old))
+        {
+            *best = Some(finished);
+        }
+        beam.retain(|s| !complete(s));
+    }
+}
+
 /// Stateは保持せず、親・手・評価値だけで候補を比較する。
 pub(crate) struct ScoredAction<A> {
     pub parent: usize,
@@ -99,26 +141,4 @@ pub(crate) fn select_beam<'a, A, T, K: Eq + std::hash::Hash + 'a>(
             Some(item)
         })
         .take(width)
-}
-
-/// 各手で、進めた後の評価値が最大になる合法手を選ぶ。
-/// evaluated_value_afterを実装すれば、候補の評価でStateをコピーしない。
-pub fn solve_greedy<S: ConstructiveState>(input: &S::Input, mut state: S) -> S {
-    while !state.is_complete(input) {
-        let mut best = None;
-        for action in state.legal_actions(input) {
-            let value = evaluate_action(input, &state, &action);
-            if best
-                .as_ref()
-                .is_none_or(|(best_value, _)| value > *best_value)
-            {
-                best = Some((value, action));
-            }
-        }
-        let (_, action) = best.expect("a non-complete state must have a legal action");
-        state.advance(input, &action);
-        #[cfg(debug_assertions)]
-        state.debug_validate(input);
-    }
-    state
 }

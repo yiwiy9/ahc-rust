@@ -1,4 +1,4 @@
-include!("lite_config.rs");
+include!("beam_config.rs");
 
 // greedy(...) を search_beam(...) に変更。actions は手順だけを返す。
 fn search_beam(input: &Input, turns: usize, state: State) -> Vec<Action> {

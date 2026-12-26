@@ -8,11 +8,11 @@
 
 VS Codeでは **ahc-rustフォルダ単体** を開きます。コンテスト中に編集するのは `contests/<ID>/src/bin/a.rs`。入出力・State・探索関数を一枚にまとめています。探索部分も自由に変更できます。
 
-**[初見の問題を lite で解く手順](docs/lite-rehearsal.md)** を開いてください。本番も未挑戦の過去問も、作業フォルダの作成から最初の提出、貪欲の比較、ビームへの移行まで同じ流れです。
+**[初見の問題を State で解く手順](docs/contest-day.md)** を開いてください。本番も未挑戦の過去問も、作業フォルダの作成、最初の提出、貪欲の比較、ビームへの移行まで同じ流れです。
 
-- [通常版の手順](docs/contest-day.md) と [実装ガイド](docs/first-contest-guide.md) は `ConstructiveState` を使う場合に参照します。
-- [探索ガイド](docs/strategy-guide.md): ビーム・乱択・焼きなましの選び方
-- [環境と検証](docs/environment.md): エディタ・依存・開発用チェック
+- [過去問サンプルと実験手順](docs/first-contest-guide.md) で State の実装例を確認できます。
+- [探索ガイド](docs/strategy-guide.md) ではビーム、乱択、焼きなましを扱います。
+- [環境と検証](docs/environment.md) にエディタ・依存・開発用チェックをまとめています。
 
 ## 普段使うコマンド
 
@@ -21,12 +21,12 @@ VS Codeでは **ahc-rustフォルダ単体** を開きます。コンテスト�
 問題公開後、リポジトリ直下で `ahcNNN` を対象のコンテスト ID に置き換えます。
 
 ```sh
-./scripts/new.sh ahcNNN --lite
+./scripts/new.sh ahcNNN
 cd contests/ahcNNN
 ./scripts/build.sh a
 ```
 
-初回ビルドで公式ツールと入力を準備します。`src/bin/a.rs` は intro-heuristics A の例です。まず `Input`・`Output` と `main` の読み書きを問題に合わせて、`solve` に貪欲を書きます。`--lite` を省くと通常版（変更1〜6）になります。
+初回ビルドで公式ツールと入力を準備します。`src/bin/a.rs` は intro-heuristics A の例です。上から「変更1〜5」に沿って、入出力、1手と状態、候補、更新、評価を自分の問題に合わせます。`main` と共通処理はそのまま使えます。
 
 実装後は同じフォルダで必要なコマンドを実行します。
 
@@ -42,37 +42,26 @@ cd contests/ahcNNN
 
 保存は同期実行です。成功表示を確認してから次の案へ進みます。単なるrunではソースの版は保存されません。一覧・比較・復元は `list.sh`・`compare.sh <左ID> <右ID>`・`restore.sh <ID>`。復元前のソースは自動退避します。
 
-## --lite で始めた場合
+## 貪欲からビームへ
 
-`solve` の中で「候補を評価する」「1つ選ぶ」「選んだ分だけ更新する」を分けておくと、評価の変更や比較をすぐに試せます。`Action` と `State` は後から決められます。
-
-固定手数の貪欲をビームでも試すときは、[手順5](docs/lite-rehearsal.md#5-ビームを試すときだけループを整理する) に沿って `choices` と `apply` を切り出し、`solve` から `greedy` を呼びます。見本は `samples/lite.rs` です。ここまで済むと次のコマンドで貪欲を残してビーム版を作れます。
+`a.rs` に採用した貪欲を置き、保存した名前が `greedy-v1` の場合は次のように比較します。
 
 ```sh
-./scripts/beam.sh a 100          # src/bin/beam.rs
-./scripts/beam.sh a 100 --edge   # src/bin/edge.rs、要 undo
+./scripts/beam.sh a 30
+./scripts/run-one.sh beam 0
+./scripts/save.sh beam beam30 10
+./scripts/compare.sh greedy-v1 beam30
 ```
 
-同じ状態がビームの枠を占めるときは、生成先の `beam_config` で [Zobrist ハッシュによる重複排除](docs/lite-rehearsal.md#任意で重複を減らす) を試せます。初期設定はオフです。
+`src/bin/beam.rs` が新しい1枚として作られます。`a.rs` は残ります。幅は `const WIDTH`、[Zobrist ハッシュによる重複排除](docs/contest-day.md#任意で重複を減らす) は `mod beam_config` で変えられます。通常ビームでは経路ごとに完成手数が違っても構いません。
 
-`./scripts/export.sh beam` で提出コードに含まれる[テンプレートのURL](https://github.com/yiwiy9/ahc-rust/tree/main/templates)を確認できます。自動でGitHubへの公開やAtCoderへの提出は行いません。
-
-## ConstructiveState の貪欲から別の探索へ
-
-```sh
-cp -n src/bin/a.rs src/bin/beam.rs
-# samples/beam.rsをbeam.rs末尾へ貼り、コメントに従ってmainを変更する
-./scripts/run-all.sh beam 10
-./scripts/export.sh beam
-```
-
-Cargoが `src/bin/<名前>.rs` を自動認識します。登録コマンドは不要です。生成後のソースはビルド・実行時に再生成しません。
-
-通常版の `samples/` は自分の実装に貼る追加部分、`samples/complete/` はintroの入出力とStateも含む動く完成例です。貪欲の自作Stateを維持したいときは、追加部分だけを使います。焼きなましの近傍は問題ごとに書き換えます。
+`./scripts/export.sh beam` は提出用のコードを書き出します。貼り付け後に冒頭の[テンプレートの URL](https://github.com/yiwiy9/ahc-rust/tree/main/templates) を確認し、Web で提出します。
 
 ## サンプルを参照するとき
 
-[AHC071](examples/lite/ahc071.rs)・[AHC073](examples/lite/ahc073.rs) の [実行手順と実測値](docs/lite.md) と、[intro-heuristics A の動かし方](docs/first-contest-guide.md) を別にまとめています。いずれも問題ごとの実装を含みます。
+- State 版の [AHC071](examples/state/ahc071.rs)・[AHC073](examples/state/ahc073.rs) と [実験手順](docs/first-contest-guide.md) があります。解答例を含みます。
+- 生成先の `samples/complete/greedy.rs` に軽量評価・検算・`undo` の例、`samples/README.md` に乱択や焼きなましの追加手順があります。
+- `solve` のループから始める [lite の手順](docs/lite-rehearsal.md) と [以前のサンプルと実測値](docs/lite.md) も引き続き使えます。
 
 ## 過去コードと共通lib
 

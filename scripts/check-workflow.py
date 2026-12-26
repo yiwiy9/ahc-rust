@@ -16,10 +16,9 @@ def main():
     source.write_text(source.read_text() + '\n// handwritten contest change\n')
     original = source.read_bytes()
     beam = contest / 'src/bin/beam_practice.rs'
-    beam.write_text(source.read_text().replace(
-        'let state = solve_greedy(&input, State::new(&input));',
-        'let state = beam::solve_beam(&input, State::new(&input), 10);'
-    ) + '\n' + (contest / 'samples/beam.rs').read_text())
+    run('./scripts/beam.sh', 'a', '10', '--out', 'beam_practice')
+    assert b'// handwritten contest change' in beam.read_bytes()
+    assert b'let state = search_beam(' in beam.read_bytes()
     run('./scripts/build.sh', 'beam_practice')
     run('./scripts/run-one.sh', 'beam_practice', '0')
     run('./scripts/debug.sh', 'beam_practice', '0')
@@ -50,6 +49,11 @@ def main():
 
     # An accidentally deleted URL is restored in the export, never in the editable source.
     url = 'https://github.com/yiwiy9/ahc-rust/tree/main/templates'
+    source.write_bytes(original.replace(url.encode(), b''))
+    run('./scripts/export.sh', 'a', '--file-only')
+    assert (contest / 'submit/a.rs').read_text().count(url) == 1
+    assert url not in source.read_text()
+    source.write_bytes(original)
     lite = contest / 'src/bin/lite.rs'
     edited = (contest / 'samples/lite.rs').read_text().split('\n', 1)[1]
     assert url not in edited

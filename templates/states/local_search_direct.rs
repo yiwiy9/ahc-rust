@@ -1,5 +1,6 @@
 use super::engine::LocalSearchState;
-use crate::problem::{calculate_value, validate_output, Input, Output, TYPES};
+use crate::checks::{calculate_value, validate_output};
+use crate::problem::{Input, Output, TYPES};
 use rand::Rng;
 
 // 【局所探索の変更箇所】完成したscheduleを直接変更する例。

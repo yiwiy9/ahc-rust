@@ -1,32 +1,25 @@
 # テンプレートの生成元
 
-提出コードの冒頭にあるURLはこのディレクトリを指します。`new` と `beam` は以下のソースの `include!` を展開し、1ファイルにまとめます。
+提出コードの冒頭に記載する [公開先](https://github.com/yiwiy9/ahc-rust/tree/main/templates) です。`new` で生成元の `include!` を展開します。実装時は [初見の問題を State で解く手順](../docs/contest-day.md) と、生成した **`src/bin/a.rs` 1枚** を使います。ビルドや実行で再生成しません。
 
-| lite の構成 | 生成元 |
+| 通常版の構成 | 生成元 |
 | --- | --- |
-| 貪欲 | [初期コード](contest/src/lite.rs) |
-| 通常ビーム | [呼び出し](snippets/lite_beam.rs)・[探索](framework/beam.rs) |
-| 差分ビーム | [呼び出し](snippets/lite_edge.rs)・[探索](framework/edge_beam.rs) |
-| 両ビーム共通 | [choices と apply の接続](snippets/lite_adapter.rs)・[候補の選抜](contest/src/framework/constructive.rs) |
+| 入口 | [main](contest/src/bin/a.rs)・[初期コードの構成](contest/src/base.rs) |
+| 変更1 | [入出力](contest/src/problem.rs) |
+| 変更2 | [Action と State](contest/src/state.rs) |
+| 変更3〜5 | [候補、更新、評価](contest/src/steps.rs) |
+| 貪欲と共通処理 | [探索の実装](contest/src/framework/constructive.rs) |
+| 軽量評価・検算・undo の完成例 | [greedy](solvers/greedy.rs)・[State の拡張](contest/src/constructive_state.rs)・[検算](contest/src/checks.rs) |
+| 通常ビーム | [呼び出し](snippets/beam.rs)・[探索](framework/beam.rs) |
+| 差分ビーム | [呼び出し](snippets/edge_beam.rs)・[探索](framework/edge_beam.rs) |
+| 幅・重複排除 | [設定](snippets/beam_config.rs)・[Zobrist ハッシュ](framework/zobrist.rs) |
 
-[解答例なしで始める手順](../docs/lite-rehearsal.md)と[過去問のサンプル実装](../examples/lite)もあります。
+`./scripts/beam.sh a 30` は、作業中の `a.rs` を残して、`src/bin/beam.rs` 1枚を作ります。乱択・山登り・焼きなましには展開済みの `samples/` を使います。[過去問の実装例](../examples/state) と [実験手順](../docs/first-contest-guide.md) もあります。
 
-## 通常版とその他の構成
+## lite 版
 
-競技中に貼るコードは、新規生成したコンテスト内の `samples/*.rs` を使います。そちらはincludeを展開済みなので、一枚のbinへそのまま貼れます。
+[手順](../docs/lite-rehearsal.md)・[最初のループ](contest/src/lite_start.rs)・[分割した例](contest/src/lite.rs)・[探索への接続](snippets/lite_adapter.rs)・[通常ビーム](snippets/lite_beam.rs)・[差分ビーム](snippets/lite_edge.rs)・[過去問の実装例](../examples/lite)
 
-```sh
-./scripts/new.sh intro-practice --example
-```
+## 保守時の検証
 
-- `contest/src/bin/a.rs` + `contest/src/base.rs`: 初期の貪欲版の組み立て。
-- `contest/src/problem.rs`: proconio・型付き入出力・introの正確な得点。
-- `contest/src/constructive_state.rs`: 動く構築状態と軽量評価。
-- `framework/`: ビーム・乱択・山登り / 焼きなましの探索ループ。
-- `states/`: introで動く局所探索の状態・近傍・undo。
-- `snippets/`: a.rsの複製へ貼る追加部分の組み立て。
-- `solvers/`: introの入出力・Stateも含む完成例の組み立て。
-
-newは初期a.rs、貼る部分、完成例を一度だけ展開します。その後は各binを直接編集し、元テンプレートから再生成しません。
-
-変更後は `python3 scripts/check-templates.py` で、実際の生成・コピペ・完成例・公式tools採点・export後のコンパイルを確認します。
+`python3 scripts/check-templates.py` で実際の生成・コンパイル・公式ツールによる採点・提出コードを確認できます。`python3 scripts/check-workflow.py` は保存・比較・復元と提出操作を確かめます。

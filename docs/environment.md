@@ -47,17 +47,17 @@ VS Codeの `references/` 経由では読み取り専用。これはエディタ�
 
 ## テンプレートの入力とState
 
-短い貪欲から始める場合は [lite の手順](lite-rehearsal.md) を参照。`./scripts/new.sh ahcNNN --lite` は入出力と `solve` のひな形を生成する。`--example=ahc071` と `--example=ahc073` はビームにも移行できる[解答例](lite.md)を用意する。`--lite` を併用すると公式ツールと本番用の初期コードが入る。
+短い貪欲から始める場合は [lite の手順](lite-rehearsal.md) を参照。`./scripts/new.sh ahcNNN --lite` は入出力と `solve` のひな形を生成する。`--example=ahc071` と `--example=ahc073` はビームにも移行できる [State の解答例](first-contest-guide.md)を用意する。`--lite` を併用すると公式ツールと本番用の初期コードが入る。
 
 新規コンテストの `scripts/` は macOS・Linux では `templates/contest/scripts/` への相対リンク。スクリプトを編集すると他の新規コンテストにも反映される。リンクを作れない環境では従来どおりコピーする。`--lite` では `samples/` に分割例とビーム用の2ファイル、説明だけを残す。仕組みを変更しても作成済みの `src/bin/*.rs` や保存した解は書き換わらない。以下は通常版の説明。
 
-newは生成元を一度だけ結合し、`src/bin/a.rs`一枚を作る。その後のbuild/runで生成し直さない。proconioの型付き入力、Output、ConstructiveState、貪欲とmainが同じファイルに入る。初期実装はintroで動く例なので、新問題ではコメントの「変更1〜6」を置き換える。
+newは生成元を一度だけ結合し、`src/bin/a.rs`一枚を作る。その後のbuild/runで生成し直さない。proconioの型付き入力、Output、ConstructiveState、貪欲とmainが同じファイルに入る。初期実装はintroで動く例なので、新問題ではコメントの「変更1〜5」を置き換える。
 
 `Input`はmainで一つ保持し、探索やStateへ&Inputを渡す。Stateは部分解とキャッシュだけを持ち、Input: Cloneは不要。文字列化は出力時に行う。
 
-`evaluated_value_after(input, action)`で次の評価値だけを計算し、貪欲・ビームで使う。introの実装は履歴をcloneしない。traitの既定実装はcloneして評価するので、新問題でこれへ戻すと評価用のコピーは残る。debugでは全候補の軽量評価を通常の更新結果と照合する。
+初期版は状態を複製して `advance` と `evaluated_value` で候補を評価する。`samples/complete/greedy.rs` は `evaluated_value_after(input, action)` で履歴を複製せずに次の評価値を計算する。debugでは全候補の軽量評価を通常の更新結果と照合する。
 
-別案はbinを複製し、`samples/*.rs`の追加部分を貼る。手動複製した名前もCargoが自動認識する。局所探索は完成解を変更する別Stateと近傍が必要。`samples/complete/`はintroの完成例。探索ループもその場で自由に編集できる。
+ビームは `./scripts/beam.sh a 30` で別ファイルに作る。乱択や局所探索は bin を複製し、`samples/*.rs`の追加部分を貼る。手動複製した名前もCargoが自動認識する。局所探索は完成解を変更する別Stateと近傍が必要。`samples/complete/`はintroの完成例。探索ループもその場で自由に編集できる。
 
 旧コンテストの解法は自動移行しない。旧APIと新APIの一部だけを混ぜる追加は拒否し、一枚構成の旧add呼び出しはコピー手順を表示するだけにする。
 

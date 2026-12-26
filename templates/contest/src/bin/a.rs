@@ -1,16 +1,16 @@
 // AI-assisted template source:
 // https://github.com/yiwiy9/ahc-rust/tree/main/templates
 // AHC_SINGLE_FILE_TEMPLATE_V1
-// 動く例: intro-heuristics A。新しい問題では「変更1〜6」を置き換える。
-// 一つの解法はこの一枚で完結する。探索関数も自由に編集してよい。
-include!("../base.rs");
+// 冒頭の3行は残す。手順書は docs/contest-day.md。下は intro-heuristics A の例。
+// この1枚を上から編集する。まず入出力 → 1手と状態 → 候補 → 更新 → 評価。
+// 貪欲が動いたら ./scripts/beam.sh a 30 で別の1枚に複製できる。
+// ビーム版の幅と重複排除を変えるときは mod beam_config を検索する。
 
 fn main() {
     let input = read_input();
-    // 【変更6: 探索】まず貪欲。複製後にbeam等のサンプルを追加し、ここを変更する。
     let state = solve_greedy(&input, State::new(&input));
     let output = state.into_output();
-    #[cfg(debug_assertions)]
-    validate_output(&input, &output).expect("invalid output");
     print_answer(&output);
 }
+
+include!("../base.rs");

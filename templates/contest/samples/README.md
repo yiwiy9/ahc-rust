@@ -1,37 +1,39 @@
 # 探索の追加
 
-`--lite` では [初見の問題を解く手順](../../../docs/lite-rehearsal.md) を使います。`lite.rs` は最初の `solve` のループを `choices` と `apply` に分けた見本です。`lite_beam.rs` と `lite_edge.rs` は `./scripts/beam.sh` が使うので、手で貼る必要はありません。
+[当日の手順](../../../docs/contest-day.md)の変更1〜5ができれば、通常ビームに進めます。`--lite` で作った場合は [lite の手順5](../../../docs/lite-rehearsal.md#5-ビームを試すときだけループを整理する) に沿って `choices` と `apply` を切り出します。`lite.rs` はその見本です。
 
-通常ビームと差分ビームで [同じキーの候補数を制限する](../../../docs/lite-rehearsal.md#任意で重複を減らす) ときは、生成したファイルの `beam_config` を編集します。
-
-**ここから先の追加ファイルは通常版専用です。** `--lite` で作ると、このフォルダには上の3つの Rust ファイルとこの説明だけが入ります。
-
-## 通常版の使い方
-
-基本は **1解法1ファイル** です。自分が作った貪欲版を複製し、このフォルダの追加コードを末尾へ貼ります。入出力やStateをサンプルのintro実装に戻す必要はありません。追加コードにあるコメントどおりmainを変更してください。
-
-貼るのは **新規生成されたコンテスト内の `samples/*.rs`** です。リポジトリ直下の `templates/` は保守用の生成元で、includeが残るため直接貼る用途ではありません。
-
-| 追加部分 | 内容 | mainの変更 |
-| --- | --- | --- |
-| `beam.rs` | 軽量評価して上位だけ状態を作るビーム | solve_greedyの1行を差し替え |
-| `edge_beam.rs` | 状態を1個だけ持つ固定深さの差分ビーム | Reversible の undo を実装して呼び出しを変更 |
-| `beam_fast.rs` | 採用手の履歴を最後に再生するビーム | solve_greedyの1行を差し替え |
-| `random_search.rs` | 評価上位K候補から乱択し、複数回構築 | solve_greedyの1行を差し替え |
-| `local_search_direct.rs` | 完成解を1か所変更する焼きなまし | main冒頭で時刻を記録し、貪欲outputをimproveへ渡す |
-| `local_search_rebuild.rs` | パラメータ変更後に解を再構築する焼きなまし | 同上 |
+## ビームを作る
 
 ```sh
-cp -n src/bin/a.rs src/bin/beam.rs
-# このフォルダのbeam.rs全体を、src/bin/beam.rsの末尾へ貼る
-# main: let state = beam::solve_beam(&input, State::new(&input), 100);
+./scripts/beam.sh a 30
 ./scripts/run-one.sh beam 0
-./scripts/run-all.sh beam 10
 ```
 
-ビーム・乱択は同じConstructiveStateを使います。introのStateは軽量な `evaluated_value_after` を実装済みです。自分の問題に合わせて変える際も、評価時に履歴をcloneしないようにすると展開数が多い場合に効きます。debugでは通常の更新結果と照合するため、速さはreleaseで測ります。
+貪欲版を残し、探索を差し替えた `src/bin/beam.rs` を作ります。`beam_config` の `WIDTH` で幅を変え、必要なら[同じキーの候補数を制限](../../../docs/contest-day.md#任意で重複を減らす)できます。ビーム用のファイルはコマンドが読み込むので手で貼る必要はありません。
 
-ビームは同じ深さで完了する構築を対象にしています。同じ深さでキーごとに上限を設ける場合は `beam::solve_beam_by_key(&input, State::new(&input), 100, 1, |s| s.hash)` のように呼びます。`100` が幅、`1` が同じキーで残す件数、最後の引数は1手進めた状態からキーを返す関数です。`s.hash` は自分の状態に合わせて書き換えます。キーは `Eq + Hash` を満たせばよく、`beam::zobrist::hash` も使えます。
+- State 版の通常ビームと履歴版は、異なる手数の完成解を比較できます。完成解は最良の1件を保管して、未完成の経路を続けます。
+- 大きな状態を毎候補コピーするのが重ければ、`samples/complete/greedy.rs` の `evaluated_value_after` を参考にします。`debug.sh` で通常の更新と照合し、時間は release で測ります。
+- 差分版は全経路が同じ深さで終わるときに使えます。`State` に `PartialEq` と `pub fn undo` を用意して `./scripts/beam.sh a 30 --edge` を実行します。`./scripts/debug.sh edge 0` で1手前の状態の復元を検査します。
+- lite で生成した場合は通常ビームも固定手数です。`lite_beam.rs` と `lite_edge.rs` が使われます。以下の追加サンプルは State 版に含まれます。
+
+## 他の探索を追加する
+
+貪欲版を別の名前で複製して、**生成したコンテスト内の** `samples/*.rs` の該当部分を末尾へ貼ります。手で複製したファイルも Cargo が自動認識します。リポジトリ直下の `templates/` は生成元です。
+
+```sh
+cp -n src/bin/a.rs src/bin/random.rs
+# samples/random_search.rs を末尾へ貼り、冒頭のコメントに合わせて main を変更する
+./scripts/run-one.sh random 0
+```
+
+| 追加部分 | 内容 | 変更箇所 |
+| --- | --- | --- |
+| `beam_fast.rs` | 採用手の履歴を最後に再生するビーム | `solve_greedy` の1行 |
+| `random_search.rs` | 評価上位 K 候補から乱択し、複数回構築 | `solve_greedy` の1行 |
+| `local_search_direct.rs` | 完成解を1か所変更する焼きなまし | `main` 冒頭で時刻を記録し、貪欲の出力を `improve` へ渡す |
+| `local_search_rebuild.rs` | パラメータ変更後に解を再構築する焼きなまし | 同上 |
+
+ビームの呼び出しを自分で変えるときは `beam::solve_beam_by_key(&input, State::new(&input), 100, 1, |s| s.hash)` のように指定できます。`100` が幅、`1` が同じキーで残す件数、最後の引数は1手進めた状態からキーを返す関数です。キーは `Eq + Hash` が必要です。
 
 差分版の `edge_beam::solve_edge_beam_by_key` と履歴版の `beam_fast::solve_beam_fast_by_key` も同じ引数です。それぞれのモジュールに `zobrist` があります。通常版と履歴版ではキーが重なると候補の追加コピーが発生するため、得点とあわせて時間を確認してください。
 
@@ -39,11 +41,11 @@ cp -n src/bin/a.rs src/bin/beam.rs
 
 ## 自分の問題へ適用するときに変える場所
 
-入出力とConstructiveStateを自分の問題に合わせて作った後は、次の箇所を変更します。
+入出力と ConstructiveState を自分の問題に合わせた後は、次の箇所を変更します。焼きなましの追加部分に含まれる `mod checks` は、問題に合わせて置き換えます。
 
 | 探索 | そのまま使う部分 | 問題に合わせて変える部分 |
 | --- | --- | --- |
-| ビーム | 自作の構築State、候補評価と上位選抜のループ | mainの呼び出し・幅。必要なら重複排除等も直接変更 |
+| ビーム | 自作の構築State、候補評価と上位選抜のループ | `beam_config` の幅・重複排除 |
 | 乱択貪欲 | 自作の構築State、上位K候補からの抽選・最良解保持 | mainの呼び出し・試行回数・K・乱数seed |
 | directの山登り／焼きなまし | 採否・冷却・時間管理・最良解保持のengine | stateのOutputや評価関数への参照、Move、propose_move、apply_move、undo_move、debug_validate。最後に時間・温度 |
 | rebuildの山登り／焼きなまし | 同じ局所探索engine | stateの型・評価関数へのimport、Parameters、ranked_actions、初期解をParametersへ変換するnew、construct_output、Move、更新・取り消し・検算。最後に時間・温度 |

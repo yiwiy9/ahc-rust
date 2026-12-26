@@ -1,71 +1,71 @@
-# 初回AHC: 動くコードから始める
+# State の過去問サンプルと実験手順
 
-普段編集するのは `src/bin/a.rs` 一枚。入出力も探索も同じファイルで読める。生成元は分割管理しているが、newで一度だけ結合し、その後のbuild/runでは生成し直さない。
+**本番や未挑戦の過去問は [初見の問題を State で解く手順](contest-day.md) から始める。** ここでは、同梱の公式ツールで動かせる解答例を扱う。`--example` を指定するのはこの練習だけ。
 
-## まずintroの例を一周する
+## まず1枚のコードを読む
 
-リポジトリ直下で:
+`ahc-rust` 直下で、見たい例を1つ選ぶ。既存の作業フォルダがある場合は練習用の名前を変える。Cargo の依存がキャッシュ済みならオフラインで動く。
 
-```sh
-./scripts/new.sh intro-practice --example
-cd contests/intro-practice
-./scripts/run-one.sh a 0
-./scripts/debug.sh a 0
-./scripts/run-all.sh a 10
-./scripts/save.sh a greedy-v1 10
-```
-
-通信せず、同梱intro toolsを使って入力生成・採点・可視化まで進められる。新規環境で依存がキャッシュになければ、事前のCargo依存取得は必要。
-
-この例では、毎日26種類から開催するコンテストを一つ選ぶ。Stateには途中の日程・最後の開催日・満足度を持つ。各候補の「次の日までの満足度」を計算して最大を採用する。`proconio::input!` で読んだ数値や配列をそのまま使い、日程も `Vec<usize>` で保持する。
-
-## 新しい問題で置き換える場所
-
-問題公開後に `./scripts/new.sh ahcNNN` で作り、`a.rs` 内の「変更1〜6」を書き換える。初期コードが動くのはintroに対してであり、今回の入力形式へ合わせる必要がある。
-
-| 箇所 | introの実装 | 別問題へ変える例 |
+| 作成コマンド | 1手 | 実験する箇所 |
 | --- | --- | --- |
-| Input・read_input | 日数・減衰係数・満足度 | 盤面・座標・要求列 |
-| Output・print_answer | 開催種類の配列、出力時に+1 | 座標の配列・操作enum |
-| State | 日程・最終開催日・満足度 | 現在位置・盤面・操作履歴 |
-| Action | 次に開催する種類 | 移動先・配置場所 |
-| legal_actions | 26種類すべて | 合法な移動・配置候補 |
-| value_after / evaluated_value_after | 次の1日分を加えた満足度 | 次の状態の見込み価値 |
-| advance | 日程・開催日・満足度を更新 | 操作履歴・状態・評価を同時更新 |
+| `./scripts/new.sh intro-practice --example` | 次の日の開催種別を選ぶ | `advance` で満足度を更新する最初の例 |
+| `./scripts/new.sh practice071 --example=ahc071` | [AHC071](../examples/state/ahc071.rs) の1段の置き方を決める | `WEIGHT` で次の段の見積もりを変える |
+| `./scripts/new.sh practice073 --example=ahc073` | [AHC073](../examples/state/ahc073.rs) の次の目的地までの区間を決める | `DOUBLE_JUMP` で候補、`LOOKAHEAD` で先読みを変える |
 
-Inputはmainで一つ保持し、Stateのメソッドへ `&Input` を渡す。Stateのcloneで入力全体をコピーする必要はない。print以外で文字列化しない。
+作成した `contests/練習名` に移動して `src/bin/a.rs` を開く。生成されたファイルには探索もすべて入っている。`./scripts/run-one.sh a 0` で1ケース動かし、`./scripts/debug.sh a 0` で検算する。
 
-評価は「大きいほどよい」。コスト最小化は-cost等へ変換する。公式の得点と途中の評価を分けてよいが、軽量評価の結果とadvance後の評価は一致させる。introでは公式得点の0点丸め前の満足度を探索用に使っている。
+### intro で確認すること
 
-introでは評価式を `value_after` にまとめ、advanceと軽量評価から共用する。軽量評価の `evaluated_value_after` を省略すると、cloneしてadvanceするtraitの既定実装になる。advanceからtraitの軽量評価へ依存させないことで、既定実装でも動くようにしている。
-
-採点・保存の比較方向は別途 `ahc.toml` の `score_direction` で指定する。公式得点が小さいほどよいなら `minimize`。得点の表示形式が異なる場合は同ファイルの `score_pattern`、制限時間は `total_time_limit_seconds` も問題に合わせる。
-
-## 貪欲を動かしてから次へ
-
-合法性確認用の解を確保し、問題の性質を一つ使った貪欲を作る。可視化で狙った動きか確認し、同じ10ケースで比較する。`save.sh a <名前> 10` の成功表示後に次の案へ進む。
+初期版と `samples/complete/greedy.rs` は同じ手を選ぶ。初期版は各候補を複製して進める。完成例は `evaluated_value_after` で同じ値を直接計算し、`debug_validate` で全体の再計算と照合する。`undo` は直前の1手を取り消す。
 
 ```sh
-cp -n src/bin/a.rs src/bin/beam.rs
-# samples/beam.rsをbeam.rs末尾へ貼る
-# mainのsolve_greedyをbeam::solve_beamへ変更する
-./scripts/run-one.sh beam 0
-./scripts/run-all.sh beam 10
+cd contests/intro-practice
+cp -n samples/complete/greedy.rs src/bin/full.rs
+./scripts/save.sh a simple 10
+./scripts/debug.sh full 0
+./scripts/save.sh full preview 10
+./scripts/compare.sh simple preview
 ```
 
-Cargoは追加したファイル名を自動認識する。別ファイルへ分割し直す必要も、登録操作もない。ソート方法・候補数・重複排除を変えたければ探索関数を直接直してよい。
+`simple` と `preview` は点数が同じになる。評価の比較方法だけを変えたときの確認に使える。
 
-乱択や局所探索も `samples/README.md` の手順で追加する。自分のStateを残したいときは追加部分だけを貼る。`samples/complete/` はintro用の完成例なので、別問題のコードを丸ごと置き換えない。
+### AHC071 で評価を試す
 
-## 保存と提出
+`contests/practice071` に移動する。`a.rs` の `WEIGHT` をまず `0` にして `./scripts/save.sh a cost 10`、次に `18` へ戻して `./scripts/save.sh a estimate 10` を実行する。`./scripts/compare.sh cost estimate` で同じ入力の差を見る。
+
+`legal_actions` が候補ごとの増分を `Action.gain` に入れる。`advance` が増分を蓄積し、`evaluated_value` は累積値を返す。`evaluated_value_after` は `self.value + action.gain` を返す。異なる親からの候補を比べるビームでも、ここで同じ値を使える。
+
+### AHC073 で候補と先読みを順に試す
+
+`contests/practice073` に移動する。`a.rs` 冒頭の定数を変えるたびにファイルを保存し、表の順で実行する。
+
+| `DOUBLE_JUMP` | `LOOKAHEAD` | 実験内容 | コマンド |
+| --- | --- | --- | --- |
+| `false` | `false` | 徒歩と1回の転移を比較 | `./scripts/save.sh a single 10` |
+| `true` | `false` | 候補を追加 | `./scripts/save.sh a double 10` |
+| `true` | `true` | 次の区間の見込みを追加 | `./scripts/save.sh a greedy 10` |
 
 ```sh
-./scripts/list.sh
-./scripts/compare.sh 1 2
-./scripts/restore.sh 1
-./scripts/export.sh beam
+./scripts/compare.sh single double
+./scripts/compare.sh double greedy
+./scripts/beam.sh a 30
+./scripts/save.sh beam beam30 10
+./scripts/compare.sh greedy beam30
 ```
 
-saveはソース一式と採点結果を保存する。runだけではソースの版は残らない。restoreは復元前のソースを退避する。exportは単一ファイルをsubmitへ保存し、クリップボードへコピーする。貼り付けてWeb提出する。
+`legal_actions` で区間ごとの候補を比較し、`advance` ではその決定だけを保存する。実際の出力への変換は `print_answer` にまとめてある。1手が複数の出力行に対応する例として読める。
 
-困ったときは[当日手順](contest-day.md)、[探索ガイド](strategy-guide.md)、[デバッグ](debugging.md)を参照。
+### 同じ貪欲から差分ビームも試す
+
+AHC071・073 の両方に `undo` を実装してある。全経路の手数が同じなので、通常ビームと同じ幅で比較できる。以下は `beam30` を保存した後の例。
+
+```sh
+./scripts/beam.sh a 30 --edge
+./scripts/debug.sh edge 0
+./scripts/save.sh edge edge30 10
+./scripts/compare.sh beam30 edge30
+```
+
+同じ入力、幅、設定で両者の出力が一致することを確認する。時間の比較には release の計測を使う。重複排除は[通常版の手順](contest-day.md#任意で重複を減らす)に沿って追加できる。
+
+以前の [lite 版のコードと実測値](lite.md) も残している。`choices` が返す各手の増分と、State 版の `evaluated_value` が返す状態全体の値の違いに注意する。

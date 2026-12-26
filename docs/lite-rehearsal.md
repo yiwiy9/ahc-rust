@@ -14,7 +14,7 @@ cd contests/ahcNNN
 ./scripts/build.sh a
 ```
 
-`--lite` は短い貪欲のひな形を選ぶ指定。`new` は初回だけ実行し、公式ツールを取得する。表示される `Next` の `doctor.sh` は環境確認用。**以降のコマンドはすべて `contests/ahcNNN` の中で実行する。**
+`--lite` は短い貪欲のひな形を選ぶ指定。`new` は初回だけ実行し、公式ツールを取得する。**以降のコマンドはすべて `contests/ahcNNN` の中で実行する。**
 
 初回ビルド中に問題文を読み、入出力の形式、不正解になる条件、得点の計算方法、実行時間制限を確認する。公式得点が小さいほどよいときだけ、`ahc.toml` の `score_direction` を `"minimize"` に変える。
 

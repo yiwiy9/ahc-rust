@@ -1,8 +1,9 @@
 use super::engine::LocalSearchState;
 // 【変更: 型と評価関数】自作のInput・Output・Action等に合わせ、不要なimportは削除する。
+use crate::checks::{calculate_value, validate_output};
 use crate::constructive_state::{Action, State as Construction};
 use crate::framework::constructive::ConstructiveState;
-use crate::problem::{calculate_value, validate_output, Input, Output, TYPES};
+use crate::problem::{Input, Output, TYPES};
 use rand::Rng;
 
 // 【再構築型の変更箇所】各日に「評価上位何番目を選ぶか」をパラメータにする。

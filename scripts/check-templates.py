@@ -23,10 +23,13 @@ def build_and_generate(contest, environment, cases=2):
 
 
 def check_practice(problem, width, cases=2):
-    contest, environment = example_workspace('lite-check-', problem)
+    contest, environment = example_workspace('practice-check-', problem)
     source = contest / 'src/bin/a.rs'
-    original = (ROOT / f'examples/lite/{problem}.rs').read_bytes()
-    assert source.read_bytes() == original
+    original = source.read_bytes()
+    assert b'impl ConstructiveState for State' in original and b'include!(' not in original
+    assert b'// AHC_SINGLE_FILE_TEMPLATE_V1' in original
+    lite = contest / 'src/bin/lite.rs'
+    shutil.copyfile(ROOT / f'examples/lite/{problem}.rs', lite)
     assert f'/contests/{problem}/tasks/{problem}_a' in (contest / 'ahc.toml').read_text()
     # The same tools must also work as a rehearsal without revealing the sample solution.
     subprocess.run(['./scripts/new.sh', 'rehearsal', f'--example={problem}', '--lite'],
@@ -41,15 +44,19 @@ def check_practice(problem, width, cases=2):
     for size, extra in [(1, ['--out', 'width1']), (width, []), (width, ['--edge'])]:
         subprocess.run(['./scripts/beam.sh', 'a', str(size), *extra],
                        cwd=contest, env=environment, check=True)
+    for name, flags in [('lite_width1', []), ('lite_beam', []), ('lite_edge', ['--edge'])]:
+        size = 1 if name == 'lite_width1' else width
+        subprocess.run(['./scripts/beam.sh', 'lite', str(size), '--out', name, *flags],
+                       cwd=contest, env=environment, check=True)
     target = build_and_generate(contest, environment, cases)
     scores = {'a': [], 'beam': []}
     for seed in range(cases):
         path = contest / f'in/{seed:04}.txt'
         data = path.read_bytes()
         outputs = {name: subprocess.check_output([target / name], cwd=contest, env=environment, input=data)
-                   for name in ('a', 'width1', 'beam', 'edge')}
-        assert outputs['a'] == outputs['width1'], (problem, seed, 'width 1')
-        assert outputs['beam'] == outputs['edge'], (problem, seed, 'edge')
+                   for name in ('a', 'width1', 'beam', 'edge', 'lite', 'lite_width1', 'lite_beam', 'lite_edge')}
+        assert outputs['a'] == outputs['width1'] == outputs['lite'] == outputs['lite_width1'], (problem, seed, 'width 1')
+        assert outputs['beam'] == outputs['edge'] == outputs['lite_beam'] == outputs['lite_edge'], (problem, seed, 'edge')
         for name, values in scores.items():
             out = contest / f'{name}-{seed}.txt'
             out.write_bytes(outputs[name])
@@ -60,6 +67,7 @@ def check_practice(problem, width, cases=2):
             assert match and int(match[1]) > (150 if problem == 'ahc073' else 0), (problem, seed, name, result)
             values.append(int(match[1]))
     assert source.read_bytes() == original
+    assert lite.read_bytes() == (ROOT / f'examples/lite/{problem}.rs').read_bytes()
     (contest / 'verification-scores.json').write_text(json.dumps(scores, indent=2))
     print(f'Practice verification passed: {contest}')
 
@@ -77,11 +85,13 @@ def main():
 
     # Copying a file under src/bin must work without registering a Cargo target.
     shutil.copyfile(source, destination / 'src/bin/manual_copy.rs')
+    full = destination / 'src/bin/full.rs'
+    shutil.copyfile(destination / 'samples/complete/greedy.rs', full)
     # Removing the optional preview must leave a working clone-and-advance fallback.
     fallback, removed = re.subn(
         r'(?m)^        fn evaluated_value_after\(&self, input: &Input, action: &Action\) -> i64 \{\n'
-        r'            self\.value_after\(input, action\)\n        \}\n',
-        '', initial,
+        r'            self\.value \+ self\.gain\(input, action\)\n        \}\n',
+        '', full.read_text(),
     )
     assert removed == 1
     (destination / 'src/bin/fallback_copy.rs').write_text(fallback)
@@ -123,24 +133,30 @@ def main():
     lite = destination / 'src/bin/lite.rs'
     shutil.copyfile(destination / 'samples/lite.rs', lite)
     original_lite = lite.read_bytes()
-    for mode in ('normal', 'edge'):
-        for width in (1, 100):
-            name = f'lite_{mode}_{width}'
-            run('./scripts/beam.sh', 'lite', str(width), '--out', name,
-                *(['--edge'] if mode == 'edge' else []))
-            source_text = (destination / f'src/bin/{name}.rs').read_text()
-            assert 'include!(' not in source_text
-            # Activate a partial Zobrist key in a generated solver, without editing the greedy.
-            if width == 100:
-                for old, new in [
-                    ('const DEDUP: bool = false;', 'const DEDUP: bool = true;'),
-                    ('const MAX_PER_HASH: usize = 1;', 'const MAX_PER_HASH: usize = 2;'),
-                    ('const STATE_HASH: Option<fn(&State) -> u64> = None;',
-                     'const STATE_HASH: Option<fn(&State) -> u64> = Some(|s| zobrist::hash(&s[..3]));'),
-                ]:
-                    assert source_text.count(old) == 1
-                    source_text = source_text.replace(old, new)
-                (destination / f'src/bin/lite_{mode}_dedup.rs').write_text(source_text)
+    generated = []
+    for solver, key in [('a', '&s.last_held[..3]'), ('lite', '&s[..3]')]:
+        for mode in ('normal', 'edge'):
+            for width in (1, 100):
+                name = f'{solver}_{mode}_{width}'
+                generated.append(name)
+                origin = 'full' if (solver, mode) == ('a', 'edge') else solver
+                run('./scripts/beam.sh', origin, str(width), '--out', name,
+                    *(['--edge'] if mode == 'edge' else []))
+                source_text = (destination / f'src/bin/{name}.rs').read_text()
+                assert 'include!(' not in source_text
+                # Activate the same partial Zobrist key on both kinds of State.
+                if width == 100:
+                    for old, new in [
+                        ('const DEDUP: bool = false;', 'const DEDUP: bool = true;'),
+                        ('const MAX_PER_HASH: usize = 1;', 'const MAX_PER_HASH: usize = 2;'),
+                        ('const STATE_HASH: Option<fn(&State) -> u64> = None;',
+                         f'const STATE_HASH: Option<fn(&State) -> u64> = Some(|s| zobrist::hash({key}));'),
+                    ]:
+                        assert source_text.count(old) == 1
+                        source_text = source_text.replace(old, new)
+                    dedup = f'{solver}_{mode}_dedup'
+                    generated.append(dedup)
+                    (destination / f'src/bin/{dedup}.rs').write_text(source_text)
     assert lite.read_bytes() == original_lite
 
     tests = destination / 'tests'
@@ -151,8 +167,7 @@ def main():
     shutil.copyfile(ROOT / 'templates/contest/src/framework/constructive.rs', tests / 'framework/constructive.rs')
     fragments = tests / 'fragments'
     fragments.mkdir()
-    for name in ['problem.rs', 'constructive_state.rs']:
-        shutil.copyfile(ROOT / 'templates/contest/src' / name, fragments / name)
+    shutil.copyfile(full, fragments / 'greedy.rs')
     for name in ['local_search_direct.rs', 'local_search_rebuild.rs']:
         shutil.copyfile(ROOT / 'templates/states' / name, fragments / name)
     run('cargo', 'test', '--offline', '--all-targets')
@@ -161,9 +176,8 @@ def main():
     # Build once, then score every complete / manually pasted binary with official tools.
     target = build_and_generate(destination, environment)
     environment['AHC_ITERATIONS'] = '20'
-    names = ['a', 'manual_copy', 'fallback_copy', *solvers, *(f'pasted_{name}' for name in solvers)]
-    names += ['lite_start', 'lite', 'lite_normal_1', 'lite_normal_100', 'lite_edge_1', 'lite_edge_100']
-    names += ['lite_normal_dedup', 'lite_edge_dedup']
+    names = ['a', 'full', 'manual_copy', 'fallback_copy', *solvers, *(f'pasted_{name}' for name in solvers)]
+    names += ['lite_start', 'lite', *generated]
     results = {}
     for name in names:
         scores = []
@@ -193,9 +207,9 @@ def main():
     assert any((destination / f'lite_normal_dedup-{seed}.txt').read_bytes() !=
                (destination / f'lite_normal_100-{seed}.txt').read_bytes() for seed in range(2))
     for seed in range(2):
-        for group in [('a', 'lite_start', 'lite', 'lite_normal_1', 'lite_edge_1'),
-                      ('beam', 'lite_normal_100', 'lite_edge_100'),
-                      ('lite_normal_dedup', 'lite_edge_dedup')]:
+        for group in [('a', 'full', 'a_normal_1', 'a_edge_1', 'lite_start', 'lite', 'lite_normal_1', 'lite_edge_1'),
+                      ('beam', 'a_normal_100', 'a_edge_100', 'lite_normal_100', 'lite_edge_100'),
+                      ('a_normal_dedup', 'a_edge_dedup', 'lite_normal_dedup', 'lite_edge_dedup')]:
             outputs = [(destination / f'{name}-{seed}.txt').read_bytes() for name in group]
             assert all(output == outputs[0] for output in outputs), (seed, group)
     assert source.read_text() == initial, 'build/run/export must not regenerate edited sources'

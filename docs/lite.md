@@ -11,7 +11,7 @@
 | サンプルを動かす | `./scripts/new.sh practice071 --example=ahc071` | `./scripts/new.sh practice073 --example=ahc073` |
 | 同じ問題を自分で解き直す | `./scripts/new.sh rehearsal071 --example=ahc071 --lite` | `./scripts/new.sh rehearsal073 --example=ahc073 --lite` |
 
-解き直す場合は作成したフォルダに移動し、`./scripts/build.sh a` の後、[初見の手順](lite-rehearsal.md) の手順2へ進む。
+`--example=ahc071` と `--example=ahc073` の初期解は [State 版](first-contest-guide.md)。以下では以前の lite 版を `src/bin/lite.rs` にコピーして使う。解き直す場合は作成したフォルダに移動し、`./scripts/build.sh a` の後、[初見の手順](lite-rehearsal.md) の手順2へ進む。
 
 ## AHC073 で試す
 
@@ -20,35 +20,36 @@
 ```sh
 ./scripts/new.sh practice073 --example=ahc073
 cd contests/practice073
-./scripts/run-one.sh a 0
+cp -n ../../examples/lite/ahc073.rs src/bin/lite.rs
+./scripts/run-one.sh lite 0
 ```
 
-まず `src/bin/a.rs` 冒頭の定数を変え、毎回保存する。既定値は両方 `true`。練習中に気になった候補は `candidates`、先読みは `choices` に追加する。
+まず `src/bin/lite.rs` 冒頭の定数を変え、毎回保存する。既定値は両方 `true`。練習中に気になった候補は `candidates`、先読みは `choices` に追加する。
 
 | 試す順番 | `DOUBLE_JUMP` | `LOOKAHEAD` | 変更を保存して採点 |
 | --- | --- | --- | --- |
-| 徒歩と1回の転移を比較 | false | false | `./scripts/save.sh a single 10` |
-| 2回連続で転移する候補を追加 | true | false | `./scripts/save.sh a double 10` |
-| 次の区間で得する分も評価 | true | true | `./scripts/save.sh a greedy 10` |
+| 徒歩と1回の転移を比較 | false | false | `./scripts/save.sh lite single 10` |
+| 2回連続で転移する候補を追加 | true | false | `./scripts/save.sh lite double 10` |
+| 次の区間で得する分も評価 | true | true | `./scripts/save.sh lite greedy 10` |
 
 貪欲で残したい工夫が決まったら、そのまま別の bin にビームを載せる。
 
 ```sh
 ./scripts/compare.sh single greedy
-./scripts/beam.sh a 100
+./scripts/beam.sh lite 100
 ./scripts/save.sh beam beam100 10
 ./scripts/compare.sh greedy beam100
-./scripts/beam.sh a 100 --edge
+./scripts/beam.sh lite 100 --edge
 ./scripts/save.sh edge edge100 10
 ```
 
-AHC071 はリポジトリ直下で `./scripts/new.sh practice071 --example=ahc071`。支点の仮コストを変えて同様に試せる。どちらも初回のビルドには Cargo の依存が必要。
+AHC071 はリポジトリ直下で `./scripts/new.sh practice071 --example=ahc071`。`cd contests/practice071` の後に `cp -n ../../examples/lite/ahc071.rs src/bin/lite.rs` を実行し、支点の仮コストを変えて同様に試せる。どちらも初回のビルドには Cargo の依存が必要。
 
 ## 貪欲で触るところ
 
 以下は貪欲をビーム用に分けた後の話。`--lite` の初期コードを使う場合は、まず [手順2](lite-rehearsal.md#2-入出力を決めて-solve-に貪欲を書く) に沿って `solve` に貪欲を書く。
 
-通常版で作成したコンテストでも `samples/lite.rs` があれば、`cp -n samples/lite.rs src/bin/g.rs` で別ファイルから始められる。以降のコマンドの `a` を `g` に替える。
+通常版で作成したコンテストでも `samples/lite.rs` があれば、`cp -n samples/lite.rs src/bin/g.rs` で別ファイルから始められる。以降のコマンドの `lite` を `g` に替える。
 
 - `Input` に固定データ、`State` に次の判断に必要な情報、`Action` に今回の決定を入れる。配列やタプルでもよい。手順はループが記録する。
 - `choices(input, i, state)` は `Vec<(i64, Action)>`。大きい方を選び、同点は先頭優先。最初は必ず続行できる候補を1個入れる。空だと止まる。
@@ -68,11 +69,11 @@ AHC071 はリポジトリ直下で `./scripts/new.sh practice071 --example=ahc07
 全候補が同じ手数で完了し、同じ深さで比較できることが前提。例えば次の目的地までの操作列全体を1手とみなせば、歩数が違っても比較できる。任意の時点で打ち切る問題、対話問題、完成後の局所改善は、この形に無理に合わせる必要はない。
 
 ```sh
-./scripts/run-one.sh a 0
-./scripts/beam.sh a 1 --out width1
+./scripts/run-one.sh lite 0
+./scripts/beam.sh lite 1 --out width1
 ./scripts/run-one.sh width1 0
-cmp out/a/release/0000.txt out/width1/release/0000.txt
-./scripts/beam.sh a 100
+cmp out/lite/release/0000.txt out/width1/release/0000.txt
+./scripts/beam.sh lite 100
 ./scripts/save.sh beam beam100 10
 ```
 
@@ -83,7 +84,7 @@ cmp out/a/release/0000.txt out/width1/release/0000.txt
 通常版と同じ貪欲ファイルから作る。状態が軽いときはまず通常版で十分。差分版は手を進める回数と戻す回数が増えるため、速さは問題による。
 
 ```sh
-./scripts/beam.sh a 100 --edge
+./scripts/beam.sh lite 100 --edge
 ./scripts/debug.sh edge 0
 ./scripts/save.sh edge edge100 10
 ./scripts/export.sh edge --file-only

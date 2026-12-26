@@ -1,11 +1,23 @@
-// 既存の ConstructiveState 向け。lite では scripts/beam.sh --edge を使う。
-// State に PartialEq を derive し、impl edge_beam::Reversible for State に
-// fn undo(&mut self, input: &Input, action: &Action) を実装する。
-// main: let state = edge_beam::solve_edge_beam(&input, State::new(&input), 100);
-mod edge_beam {
-    #[allow(dead_code)]
-    pub mod zobrist {
-        include!("../framework/zobrist.rs");
+// ./scripts/beam.sh で差分版を作るときに追加される。全経路の手数が同じ場合に使う。
+include!("beam_config.rs");
+
+fn search_edge(input: &problem::Input, state: State) -> State {
+    use beam_config::{MAX_PER_HASH, WIDTH};
+    if let Some(hash) = beam_config::ACTIVE_HASH {
+        edge_beam::solve_edge_beam_by_key(input, state, WIDTH, MAX_PER_HASH, hash)
+    } else {
+        edge_beam::solve_edge_beam(input, state, WIDTH)
     }
+}
+
+impl edge_beam::Reversible for State {
+    fn undo(&mut self, input: &Self::Input, action: &Self::Action) {
+        State::undo(self, input, action);
+    }
+}
+
+mod edge_beam {
+    #[allow(unused_imports)]
+    pub(crate) use crate::zobrist;
     include!("../framework/edge_beam.rs");
 }

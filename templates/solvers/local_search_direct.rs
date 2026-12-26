@@ -11,6 +11,6 @@ fn main() {
     let output = state.into_output();
     let output = local_search_direct::improve(&input, output, started_at);
     #[cfg(debug_assertions)]
-    validate_output(&input, &output).expect("invalid output");
+    checks::validate_output(&input, &output).expect("invalid output");
     print_answer(&output);
 }
